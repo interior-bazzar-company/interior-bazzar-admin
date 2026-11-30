@@ -11,7 +11,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { cx } from "@/utils/cx";
-import { InputBase } from "@/components/base/input/input";
 import {
   Alert, Button, FormField, Icon, iconOf, InfoDot as UiInfoDot, Input, KvList, LeadStatus, Meter,
   Pill, Priority, Tag, Tags,

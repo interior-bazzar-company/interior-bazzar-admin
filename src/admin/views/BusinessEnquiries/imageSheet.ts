@@ -100,8 +100,6 @@ const BOX_TEXT_W = COL - 52;          // inside the left bar and the padding
 
 const BAND_H = 244;                   // the header band
 const BODY_TOP = BAND_H + 34;
-const FOOT_RULE = 1268;
-const BODY_MAX = FOOT_RULE - 16;      // nothing may be drawn below this
 
 const HEAD_H = 36;                    // a section heading and its rule
 const GAP = 20;                       // between sections
