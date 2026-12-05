@@ -81,7 +81,7 @@ export function AssignModal({ e, run, c, onClose, onDone }: {
 
   const subOk = !!b && b.subscription === "active";
   const statusOk = !!b && b.status === "active";
-  const capOk = !!b && b.capacity.active < b.capacity.configured;
+  const capOk = !!b;
   const noActive = !e.activeAssignmentId;
   const warned = assignWarnings(e, b);
 
@@ -118,7 +118,7 @@ export function AssignModal({ e, run, c, onClose, onDone }: {
             ? warned.map((w) => <GuardCheck key={w} ok={false}>{w} — <b>not confirmed</b>, your call</GuardCheck>)
             : <GuardCheck ok>Category and service area match this enquiry</GuardCheck>}
           <GuardCheck ok={capOk}>
-            Allowance {capOk ? "available" : "used up"} — <b>{b?.capacity.active} of {b?.capacity.configured}</b> this {b?.capacity.period}
+            Included allowance — <b>{b?.capacity.active} assigned, {b?.capacity.configured} included, {Math.max(0, (b?.capacity.active || 0) - (b?.capacity.configured || 0))} extra</b> this {b?.capacity.period}. Manual grants can exceed the allowance.
             {b?.capacity.source ? (b.capacity.source === "plan" ? " (set by their plan)" : " (default — their plan sets none)") : ""}
           </GuardCheck>
           <GuardCheck ok={noActive}>No active assignment exists on this enquiry</GuardCheck>

@@ -605,7 +605,7 @@ function AssignmentTab({ e }: { e: Enquiry }) {
                   ? <span className="text-error-primary">Failed — the assignment stands; Operations is alerted</span>
                   : "Enqueued — the outbox has not published it yet"],
               ["Override reason", a.overrideReason || <span className="text-quaternary">{handPicked(a) ? "— none recorded" : "— none, top-ranked"}</span>],
-              ["Capacity", b ? <>{b.name} is <b className="font-semibold">{b.capacity.active} of {b.capacity.configured}</b> this {b.capacity.period}</> : null],
+              ["Enquiry allowance", b ? <>{b.name} has <b className="font-semibold">{b.capacity.active} assigned</b> · {b.capacity.configured} included · {Math.max(0, b.capacity.active - b.capacity.configured)} extra this {b.capacity.period}</> : null],
             ]} />
             <FrozenBar at={"at " + dateTimeLabel(a.assignedAt)}>
               Rank, score, factor breakdown and rule version are copied, not referenced.

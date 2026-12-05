@@ -69,7 +69,7 @@ export default function NewEnquiryModal({ onClose, onDone }: {
   const allBusinesses = businessDirectory();
   const assignableBusinesses = useMemo(() => {
     return allBusinesses.filter(
-      (b) => b.subscription === "active" && b.status === "active" && (b.capacity.active < b.capacity.configured)
+      (b) => b.subscription === "active" && b.status === "active"
     );
   }, [allBusinesses]);
 
@@ -354,7 +354,7 @@ export default function NewEnquiryModal({ onClose, onDone }: {
             hint={
               f.city
                 ? `Showing ${recommendedBusinesses.length} recommended for ${f.city} first, followed by other active businesses.`
-                : "Select any active subscribed business to assign immediately on creation."
+                : "Select any active subscribed business. Manual grants can go beyond its included allowance; extra grants are counted."
             }
           >
             <SelectInput
@@ -367,16 +367,16 @@ export default function NewEnquiryModal({ onClose, onDone }: {
                   ? [
                       ...recommendedBusinesses.map((b) => ({
                         v: b.businessId,
-                        l: `★ ${b.name} (${(b.serviceArea || []).join(", ") || "All regions"} · ${b.capacity?.active || 0}/${b.capacity?.configured || 0} active)`,
+                        l: `★ ${b.name} (${(b.serviceArea || []).join(", ") || "All regions"} · ${b.capacity?.active || 0}/${b.capacity?.configured || 0} included · ${Math.max(0, (b.capacity?.active || 0) - (b.capacity?.configured || 0))} extra)`,
                       })),
                       ...otherBusinesses.map((b) => ({
                         v: b.businessId,
-                        l: `${b.name} (${(b.serviceArea || []).join(", ") || "All regions"} · ${b.capacity?.active || 0}/${b.capacity?.configured || 0} active)`,
+                        l: `${b.name} (${(b.serviceArea || []).join(", ") || "All regions"} · ${b.capacity?.active || 0}/${b.capacity?.configured || 0} included · ${Math.max(0, (b.capacity?.active || 0) - (b.capacity?.configured || 0))} extra)`,
                       })),
                     ]
                   : assignableBusinesses.map((b) => ({
                       v: b.businessId,
-                      l: `${b.name} (${(b.serviceArea || []).join(", ") || "All regions"} · ${b.capacity?.active || 0}/${b.capacity?.configured || 0} active)`,
+                      l: `${b.name} (${(b.serviceArea || []).join(", ") || "All regions"} · ${b.capacity?.active || 0}/${b.capacity?.configured || 0} included · ${Math.max(0, (b.capacity?.active || 0) - (b.capacity?.configured || 0))} extra)`,
                     }))),
               ]}
             />

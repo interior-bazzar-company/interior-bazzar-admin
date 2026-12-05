@@ -511,10 +511,10 @@ function Row({ e, p, sel, load }: {
           <div
             className="mt-1 flex items-center gap-1 text-xs text-tertiary"
             title={quota
-              ? holder + " has been given " + quota.active + " of " + quota.configured
-                + " enquiries this " + (quota.period || "month")
-                + (quota.source === "plan" ? " (set by their plan)" : " (default allowance — their plan sets none)")
-                + ". Same figure the assign dialog and the business record show."
+              ? holder + " has " + quota.active + " assigned, " + quota.configured + " included and " + Math.max(0, quota.active - quota.configured)
+                + " extra this " + (quota.period || "month")
+                + (quota.source === "plan" ? " (included allowance set by plan)" : " (default included allowance)")
+                + ". Manual assignments can exceed the included allowance."
               : holder + " is holding " + held + " live enquir" + (held === 1 ? "y" : "ies")
                 + " right now, across the whole queue — not just the rows in view."}
           >

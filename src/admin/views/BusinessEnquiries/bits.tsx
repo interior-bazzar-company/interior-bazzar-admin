@@ -170,7 +170,7 @@ export function BusinessSearch({ excludeId, action, onPick, picked }: {
              the server rechecks again on the write. Shown here so an obviously
              full business is visible before you commit to it, never instead of
              the check. */
-          foot={<>{b.capacity.active} of {b.capacity.configured} this {b.capacity.period}</>}
+          foot={<>{b.capacity.active} assigned · {b.capacity.configured} included · {Math.max(0, b.capacity.active - b.capacity.configured)} extra this {b.capacity.period}</>}
           actions={
             <Button color={picked === b.businessId ? "primary" : "secondary"} size="xs" onClick={() => onPick(b)}>
               {picked === b.businessId ? "Chosen" : action}
