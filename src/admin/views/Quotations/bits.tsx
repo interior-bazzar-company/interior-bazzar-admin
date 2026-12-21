@@ -21,7 +21,7 @@ import type { InvoiceRow, QuotationRow, TaxMode } from "../../../api/modules/adm
 import { BrandLogo, Button, Card, Icon, Pill, Radio, Segmented, SelectInput, Timeline } from "../../ui";
 import { inr, inrWords, fmtDate } from "../../ui/format";
 import { usePlanCatalogue } from "./api";
-import { GST_RATES, SELLER, featuresOf } from "./helpers";
+import { DEFAULT_INVOICE_TERMS, DEFAULT_QUOTATION_TERMS, GST_RATES, SELLER, featuresOf } from "./helpers";
 
 /* ------------------------------------------------------------- the ink --- */
 /* The micro-label, in paper's own palette. `label-mono` is the same device
@@ -335,7 +335,7 @@ export function QuotationSheet({ q, compact, live, className }: { q: QuotationRo
       meta={[
         ["Date", fmtDate((live && live.date) || q.quotationDate)],
         ["Valid until", fmtDate((live && live.until) || q.validUntil)],
-        ["Deal", q.dealRef],
+        ["Deal", q.dealRef || "Standalone"],
         ["Place of supply", (live && live.placeOfSupply) || q.placeOfSupply || "—"],
       ]}
       billTo={{
@@ -376,7 +376,7 @@ export function QuotationSheet({ q, compact, live, className }: { q: QuotationRo
       money={money}
       totalPaise={q.grandTotalPaise}
       notes={live && live.notes !== undefined ? live.notes : q.notes}
-      terms={live && live.terms !== undefined ? live.terms : q.terms}
+      terms={live && live.terms !== undefined ? live.terms : (q.terms || DEFAULT_QUOTATION_TERMS)}
       foot={q.validUntil ? "Valid until " + fmtDate((live && live.until) || q.validUntil) : undefined}
     />
   );
@@ -406,11 +406,11 @@ export function InvoiceSheet({ inv, compact, live, className }: { inv: InvoiceRo
       meta={[
         ["Invoice date", fmtDate((live && live.date) || inv.invoiceDate)],
         ["Due", fmtDate((live && live.until) || inv.dueDate)],
-        ["Against", inv.quotationNumber || "quotation #" + inv.quotationId],
-        ["Deal", inv.dealRef],
+        ...(inv.quotationId ? [["Against", inv.quotationNumber || "quotation #" + inv.quotationId] as [string, string]] : []),
+        ["Deal", inv.dealRef || "Standalone"],
         ["Place of supply", (live && live.placeOfSupply) || inv.placeOfSupply || "—"],
       ]}
-      billTo={{ title: "Billed to", lines: [b.name || "—", b.address || "—", b.phone || "", b.gstin ? "GSTIN " + b.gstin : ""].filter(Boolean) }}
+      billTo={{ title: "Billed to", lines: [b.business ? (b.name || "—") + " · " + b.business : (b.name || "—"), b.address || [b.city, b.state].filter(Boolean).join(", ") || "—", b.phone || "", b.email || "", b.gstin ? "GSTIN " + b.gstin : ""].filter(Boolean) }}
       items={[
         ...(plan
           ? [
@@ -442,7 +442,7 @@ export function InvoiceSheet({ inv, compact, live, className }: { inv: InvoiceRo
       money={money}
       totalPaise={inv.grandTotalPaise}
       notes={live && live.notes !== undefined ? live.notes : inv.notes}
-      terms={live && live.terms !== undefined ? live.terms : inv.terms}
+      terms={live && live.terms !== undefined ? live.terms : (inv.terms || DEFAULT_INVOICE_TERMS)}
       foot={inv.status === "issued" ? "Received" + (inv.paymentReference ? " · ref " + inv.paymentReference : "") : "Payable by " + fmtDate((live && live.until) || inv.dueDate)}
     />
   );

@@ -468,7 +468,7 @@ export interface QuotationEventRow {
 }
 export interface QuotationRow {
   id: number; quotationNumber: string | null; version: number; status: MoneyDocStatus;
-  dealRef: string; parentQuotationId: number | null; supersededById: number | null;
+  dealId?: number | null; dealRef: string | null; parentQuotationId: number | null; supersededById: number | null;
   party: QuotationParty;
   quotationDate: string; validUntil: string; placeOfSupply: string; gstRate: number; taxMode: TaxMode;
   notes: string; terms: string;
@@ -488,36 +488,38 @@ export interface QuotationRow {
 }
 export interface QuotationsListResponse { quotations: QuotationRow[]; total: number; pageNo: number; pageSize: number; }
 export interface QuotationAddonPatch {
-  itemId: number; name?: string; hsn?: string; amountPaise?: number;
+  itemId: number; name?: string; description?: string; hsn?: string; amountPaise?: number;
   discountType?: DiscountType; discountValue?: number;
 }
-/** PUT quotations/<id>/ — one merged patch over the header, the (singular)
- *  plan line and any addon rows already on the quotation. No plan-catalogue
- *  lookup: the agent types the name/term/total/installments/discount by
- *  hand (locked scope decision — see QuotationsController). Every field
- *  optional except `rowVersion`; an absent key is left untouched. */
+/** PUT quotations/<id>/ — one merged patch over party + header + plan line +
+ *  any addon rows. Every field optional except `rowVersion`. */
 export interface QuotationSaveInput {
   rowVersion: number;
+  dealRef?: string | null;
+  snapshotName?: string; snapshotBusiness?: string; snapshotEmail?: string; snapshotPhone?: string;
+  snapshotCity?: string; snapshotState?: string; snapshotAddress?: string; snapshotGstin?: string | null;
   quotationDate?: string; validUntil?: string; placeOfSupply?: string;
   gstRate?: number; taxMode?: TaxMode; notes?: string; terms?: string;
-  planName?: string; planHsn?: string; termMonths?: number; totalAmountPaise?: number;
+  includePlan?: boolean;
+  planName?: string; planDescription?: string; planHsn?: string; termMonths?: number; totalAmountPaise?: number;
   installments?: number; installmentGapMonths?: number;
   discountType?: DiscountType; discountValue?: number;
   addons?: QuotationAddonPatch[];
 }
 export interface QuotationAddonInput {
-  rowVersion: number; name?: string; hsn?: string; amountPaise?: number;
+  rowVersion: number; name?: string; description?: string; hsn?: string; amountPaise?: number;
   discountType?: DiscountType; discountValue?: number;
 }
 export interface QuotationDocument {
   storageKey: string; checksumSha256: string; byteSize: number; generatedAt: string;
 }
 
-export interface InvoiceBilling { name: string; address: string; phone: string; gstin: string | null; }
+export interface InvoiceBilling {
+  name: string; business?: string | null; email?: string | null;
+  city?: string; state?: string; address: string; phone: string; gstin: string | null;
+}
 export interface InvoiceItemRow {
   id: number; kind: "plan" | "addon"; description: string; hsn: string; amountPaise: number;
-  /** Mandatory whenever `amountPaise` is set by hand (SaveInput.planRemark) —
-   *  what the figure IS: an installment, a registration amount, a balance. */
   remark: string;
   installmentSeq: number | null; installmentCount: number | null;
   taxRate: number; taxableAmountPaise: number; taxAmountPaise: number;
@@ -527,9 +529,6 @@ export interface InvoiceEventRow {
   id: number; eventType: string; actor: DealPersonRef | null; actorRole: string;
   detail: string; createdAt: string;
 }
-/** What the server needs about a file the browser uploaded to S3 itself.
- *  `fileUrl` must be the one the presign call handed back — the server derives
- *  the storage key from it and refuses any other host. */
 export interface InvoiceProofUpload {
   fileUrl: string; filename: string; mime: string; bytes: number;
 }
@@ -540,17 +539,14 @@ export interface InvoiceProofRow {
 export type InvoiceStatus = "draft" | "issued" | "cancelled";
 export interface InvoiceRow {
   id: number; invoiceNumber: string | null; status: InvoiceStatus;
-  dealRef: string; quotationId: number; quotationNumber: string | null;
+  dealId?: number | null; dealRef: string | null; quotationId: number | null; quotationNumber: string | null;
+  manualOverride?: boolean;
   billing: InvoiceBilling;
   placeOfSupply: string; gstRate: number; taxMode: TaxMode;
   invoiceDate: string; dueDate: string;
   paymentDate: string | null; paymentMode: string; paymentReference: string;
   subtotalPaise: number; taxableTotalPaise: number;
   cgstPaise: number; sgstPaise: number; igstPaise: number; taxTotalPaise: number; grandTotalPaise: number;
-  /** WHAT ACTUALLY ARRIVED, summed from the payment ledger — never inferred
-   *  from `status`. Issuing used to write the payment itself, so every issued
-   *  invoice read as received; it does not any more, and this is the only
-   *  honest source for "paid", "outstanding" and "overdue". */
   receivedPaise: number;
   notes: string; terms: string;
   owner: DealPersonRef | null; createdBy: DealPersonRef | null; createdAt: string;
@@ -563,14 +559,16 @@ export interface InvoiceRow {
 }
 export interface InvoicesListResponse { invoices: InvoiceRow[]; total: number; pageNo: number; pageSize: number; }
 export interface InvoiceAddonPatch { itemId: number; description?: string; hsn?: string; amountPaise?: number; }
-/** PUT invoices/<id>/ — same "one merged patch" shape as quotations.
- *  `planAmountPaise` and `planRemark` travel together: sending an amount
- *  without a remark is refused server-side. */
 export interface InvoiceSaveInput {
   rowVersion: number;
+  dealRef?: string | null; quotationId?: number | null; manualOverride?: boolean;
+  billingName?: string; billingBusiness?: string; billingEmail?: string; billingPhone?: string;
+  billingCity?: string; billingState?: string; billingAddress?: string; billingGstin?: string | null;
   invoiceDate?: string; dueDate?: string; placeOfSupply?: string;
   gstRate?: number; taxMode?: TaxMode; notes?: string; terms?: string;
   paymentDate?: string; paymentMode?: string; paymentReference?: string;
+  includePlan?: boolean; planDescription?: string; planHsn?: string;
+  installmentSeq?: number | null; installmentCount?: number | null;
   planAmountPaise?: number; planRemark?: string;
   addons?: InvoiceAddonPatch[];
 }
@@ -589,22 +587,48 @@ export interface DealPaymentLinkRow {
   customerName: string;
   customerEmail: string;
   customerPhone: string;
+  description?: string;
+  notes?: string;
+  autoCreateInvoice?: boolean;
   expireBy: string | null;
   paidAt: string | null;
-  dealRef: string;
-  quotationId: number;
+  dealId?: number | null;
+  dealRef: string | null;
+  quotationId: number | null;
+  quotationNumber?: string | null;
   invoiceId: number | null;
   invoiceNumber: string | null;
+  owner?: { id: number; name: string; username: string } | null;
   createdBy: { id: number; name: string; username: string } | null;
   createdAt: string;
 }
+export interface PaymentLinkCreateInput {
+  dealRef?: string | null;
+  quotationId?: number | null;
+  invoiceId?: number | null;
+  installmentId?: number | null;
+  installmentSeq?: number | null;
+  amountPaise?: number;
+  customerName?: string;
+  customerEmail?: string;
+  customerPhone?: string;
+  description?: string;
+  notes?: string;
+  expireBy?: string;
+  expireInDays?: number;
+  autoCreateInvoice?: boolean;
+  billingBusiness?: string;
+  billingAddress?: string;
+  billingCity?: string;
+  billingState?: string;
+  billingGstin?: string;
+  placeOfSupply?: string;
+  taxMode?: TaxMode;
+  gstRate?: number;
+}
 
-/** The deal-payment ledger (interior_deals_billing.DealPayment). Distinct
- *  from `payments()`/`verifyPayment()`/`refund()` below, which are the
- *  legacy subscription-plan gateway console (TransectionData) — a different
- *  model, a different module, deliberately not touched by this feature. */
 export interface DealPaymentRow {
-  id: number; dealRef: string; invoiceId: number; invoiceNumber: string | null;
+  id: number; dealRef: string | null; invoiceId: number; invoiceNumber: string | null;
   type: "payment" | "reversal"; amountPaise: number; paymentDate: string;
   mode: string; reference: string;
   reversesPaymentId: number | null; idempotencyKey: string;
@@ -1780,7 +1804,7 @@ export class AdminOpsService {
 
   // ── Quotations (interior_admin QuotationsViews) ──
   static quotations(params: {
-    deal?: string; status?: string; owner?: number; pageNo?: number; pageSize?: number; sort?: string;
+    deal?: string; lineage?: number; status?: string; owner?: number; pageNo?: number; pageSize?: number; sort?: string;
   } = {}) {
     return apiService.getGetApiResponse<QuotationsListResponse>(`${base}/quotations/${qs(params)}`);
   }
@@ -1791,9 +1815,13 @@ export class AdminOpsService {
    *  revision; omitted, this opens a fresh draft. Refused if the deal is
    *  closed, or (with no `fromId`) if the deal already has a live
    *  issued/accepted quotation — revise that one instead. */
-  static createQuotation(dealRef: string, fromId?: number) {
+  static createQuotation(dealRef?: string | null, fromId?: number, extra?: Record<string, unknown>) {
+    if (dealRef) {
+      return apiService.getPostApiResponse<QuotationRow>(
+        `${base}/quotations/from-deal/${encodeURIComponent(dealRef)}/`, { fromId, ...extra });
+    }
     return apiService.getPostApiResponse<QuotationRow>(
-      `${base}/quotations/from-deal/${encodeURIComponent(dealRef)}/`, { fromId });
+      `${base}/quotations/`, { fromId, ...extra });
   }
   /** Draft-only + optimistic concurrency: refused if `rowVersion` does not
    *  match what the server has (someone else saved first). */
@@ -1867,9 +1895,20 @@ export class AdminOpsService {
    *  quotation on this deal. Suggests the next unbilled installment amount
    *  when the quotation split payment; trims to the deal's remaining
    *  outstanding cap if the suggestion would overshoot it. */
-  static createInvoice(dealRef: string, quotationId: number) {
+  static createInvoice(dealRef?: string | null, quotationId?: number | null, extra?: Record<string, unknown>) {
+    if (dealRef && quotationId && !extra) {
+      return apiService.getPostApiResponse<InvoiceRow>(
+        `${base}/invoices/from-deal/${encodeURIComponent(dealRef)}/`, { quotationId });
+    }
     return apiService.getPostApiResponse<InvoiceRow>(
-      `${base}/invoices/from-deal/${encodeURIComponent(dealRef)}/`, { quotationId });
+      `${base}/invoices/`, {
+        ...(dealRef ? { dealRef } : {}),
+        ...(quotationId ? { quotationId } : {}),
+        ...extra,
+      });
+  }
+  static duplicateInvoice(copyFromId: number) {
+    return apiService.getPostApiResponse<InvoiceRow>(`${base}/invoices/`, { copyFromId });
   }
   static saveInvoice(id: number, data: InvoiceSaveInput) {
     return apiService.getPutApiResponse<InvoiceRow>(`${base}/invoices/${id}/`, data);
@@ -1942,11 +1981,31 @@ export class AdminOpsService {
     return apiService.getGetApiResponse<DealPaymentsListResponse>(`${base}/payments/deal-ledger/${qs(params)}`);
   }
 
-  // ── Razorpay Payment Links (deals + quotations + invoices) ──
-  static createPaymentLink(dealRef: string, quotationId: number, data?: { customerEmail?: string; customerPhone?: string }) {
+  // ── Razorpay Payment Links (standalone, invoice-linked, or deal/quotation-linked) ──
+  static listAllPaymentLinks(params: {
+    deal?: string; quotation?: number; invoice?: number; status?: string;
+    standalone?: boolean; pageNo?: number; pageSize?: number;
+  } = {}) {
+    return apiService.getGetApiResponse<{ paymentLinks: DealPaymentLinkRow[]; total: number; pageNo: number; pageSize: number }>(
+      `${base}/payment-links/${qs(params)}`
+    );
+  }
+  static createPaymentLink(dealRef: string | null | undefined, quotationId: number | null | undefined, data?: PaymentLinkCreateInput) {
+    if (dealRef && quotationId) {
+      return apiService.getPostApiResponse<{ paymentLink: DealPaymentLinkRow; reused?: boolean }>(
+        `${base}/deals/${encodeURIComponent(dealRef)}/payment-link/`,
+        { quotationId, ...data }
+      );
+    }
     return apiService.getPostApiResponse<{ paymentLink: DealPaymentLinkRow; reused?: boolean }>(
-      `${base}/deals/${encodeURIComponent(dealRef)}/payment-link/`,
-      { quotationId, ...data }
+      `${base}/payment-links/`,
+      { ...(dealRef ? { dealRef } : {}), ...(quotationId ? { quotationId } : {}), ...data }
+    );
+  }
+  static createStandalonePaymentLink(data: PaymentLinkCreateInput) {
+    return apiService.getPostApiResponse<{ paymentLink: DealPaymentLinkRow; reused?: boolean }>(
+      `${base}/payment-links/`,
+      data
     );
   }
   static listPaymentLinks(dealRef: string) {

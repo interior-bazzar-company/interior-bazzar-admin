@@ -43,11 +43,12 @@ import type { PlanPick } from "./PlanModal";
 import type { QuotationRow } from "./api";
 import type { PlanRow } from "../../../api/modules/adminOps";
 import {
-  BillTo, BuilderLayout, BuilderSummary, FeatureFold, QuotationSheet, StepHead,
+  BuilderLayout, BuilderSummary, FeatureFold, QuotationSheet, StepHead,
 } from "./bits";
 import type { LiveDoc } from "./bits";
 import {
-  STATES, addonsOf, blockersOf, discountFromServer, discountToServer, evenSchedule, lineNet, planItemOf, planLabel,
+  DEFAULT_QUOTATION_TERMS, STATES, addonsOf, blockersOf, discountFromServer, discountToServer, evenSchedule, lineNet,
+  planItemOf, planLabel,
 } from "./helpers";
 
 const DEFAULT_VALIDITY_DAYS = 15;
@@ -67,6 +68,7 @@ export function BuilderBody({ q, onSaved, detail }: {
      are read from the DOM at save time. */
   const [taxMode, setTaxMode] = useState(q.taxMode);
   const [count, setCount] = useState(plan ? plan.installments || 1 : 1);
+  const [includePlan, setIncludePlan] = useState(!!plan);
   /* What has been typed but not yet saved, mirrored onto the sheet beside it. */
   const [live, setLive] = useState<LiveDoc>({});
   const { plans, loading: plansLoading } = usePlanCatalogue();
@@ -89,6 +91,15 @@ export function BuilderBody({ q, onSaved, detail }: {
      add-a-charge must not throw away what is already typed beside it. */
   const patch = (): QuotationSaveInput => ({
     rowVersion: q.rowVersion,
+    dealRef: v("qDealRef").trim() || null,
+    snapshotName: v("qPartyName"),
+    snapshotBusiness: v("qPartyBiz"),
+    snapshotEmail: v("qPartyEmail"),
+    snapshotPhone: v("qPartyPhone"),
+    snapshotCity: v("qPartyCity"),
+    snapshotState: v("qPartyState"),
+    snapshotAddress: v("qPartyAddr"),
+    snapshotGstin: v("qPartyGstin").trim() || null,
     quotationDate: v("qDate") || undefined,
     validUntil: v("qValid") || undefined,
     placeOfSupply: v("qPos") || undefined,
@@ -96,21 +107,20 @@ export function BuilderBody({ q, onSaved, detail }: {
     taxMode,
     notes: v("qNotes"),
     terms: v("qTerms"),
-    planName: v("pName"),
-    planHsn: v("pHsn"),
-    termMonths: v("pTerm") ? Number(v("pTerm")) : undefined,
-    totalAmountPaise: v("pTotal") ? rupeesToPaise(v("pTotal")) : undefined,
-    installments: v("pInstallments") ? Number(v("pInstallments")) : undefined,
-    /* Absent while the total is paid in full — there is no gap field on screen
-       to read, and an absent key leaves the stored one untouched. */
-    installmentGapMonths: v("pGap") ? Number(v("pGap")) : undefined,
-    discountType: (v("pDiscT") as "pct" | "amt") || undefined,
-    /* Scaled the way `pTotal` beside it is: the box says ₹, the server reads
-       an `amt` discount as paise (pricing.line_net), so sending it raw is
-       ₹5,000 off arriving as ₹50. A `pct` discount passes through. */
-    discountValue: v("pDisc") ? discountToServer(v("pDiscT"), v("pDisc")) : undefined,
+    includePlan,
+    ...(includePlan ? {
+      planName: v("pName"),
+      planDescription: v("pDesc"),
+      planHsn: v("pHsn"),
+      termMonths: v("pTerm") ? Number(v("pTerm")) : undefined,
+      totalAmountPaise: v("pTotal") ? rupeesToPaise(v("pTotal")) : undefined,
+      installments: v("pInstallments") ? Number(v("pInstallments")) : undefined,
+      installmentGapMonths: v("pGap") ? Number(v("pGap")) : undefined,
+      discountType: (v("pDiscT") as "pct" | "amt") || undefined,
+      discountValue: v("pDisc") ? discountToServer(v("pDiscT"), v("pDisc")) : undefined,
+    } : {}),
     addons: addons.map((a) => ({
-      itemId: a.id, name: v("a-nm-" + a.id), hsn: v("a-hs-" + a.id),
+      itemId: a.id, name: v("a-nm-" + a.id), description: v("a-ds-" + a.id), hsn: v("a-hs-" + a.id),
       amountPaise: rupeesToPaise(v("a-am-" + a.id)),
       discountType: (v("a-dt-" + a.id) as "pct" | "amt") || undefined,
       discountValue: discountToServer(v("a-dt-" + a.id), v("a-dv-" + a.id) || 0),
@@ -164,14 +174,23 @@ export function BuilderBody({ q, onSaved, detail }: {
   const removeAddon = (itemId: number) => withQuietSave("Charge removed.", (rowVersion) =>
     call(AdminOpsService.removeQuotationAddon(q.id, itemId, rowVersion)));
 
-  const dealTo = "#/deals/" + q.dealRef;
+  const togglePlan = (nextInclude: boolean) => {
+    setIncludePlan(nextInclude);
+    setErr(null); setBusy(true);
+    call(AdminOpsService.saveQuotation(q.id, { ...patch(), includePlan: nextInclude }))
+      .then(() => { toast(nextInclude ? "Plan block added." : "Plan block removed."); onSaved(); })
+      .catch((e: unknown) => { setErr(errMessage(e)); setIncludePlan(!nextInclude); })
+      .finally(() => setBusy(false));
+  };
+
+  const dealTo = q.dealRef ? "#/deals/" + q.dealRef : null;
 
   /* The lines above the tax block, in the order the document prints them.
      Display only — every figure is what the server last computed, and
      helpers.lineNet reads the discount back off it rather than recomputing. */
   const addonGross = addons.reduce((a, i) => a + lineNet(i).base, 0);
   const lines = [
-    { k: "Plan · " + (plan && plan.termMonths ? plan.termMonths + " months" : "—"), v: inr(plan ? lineNet(plan).base : 0) },
+    ...(plan ? [{ k: "Plan · " + (plan.termMonths ? plan.termMonths + " months" : "—"), v: inr(lineNet(plan).base) }] : []),
     ...(addons.length ? [{ k: "Add-ons", v: inr(addonGross) }] : []),
     { k: "Gross amount", v: inr(q.subtotalPaise), rule: true },
     ...(q.discountAmountPaise ? [{ k: "Discount", v: "−" + inr(q.discountAmountPaise), tone: "warn" as const }] : []),
@@ -187,8 +206,10 @@ export function BuilderBody({ q, onSaved, detail }: {
         meta={<>
           <Pill dot text="Draft" />
           <Tag label={"v" + q.version} />
-          <a href={dealTo} data-go={dealTo} className="font-mono text-brand-secondary tnum"
-            onClick={(e) => { e.preventDefault(); go(dealTo); }}>{q.dealRef}</a>
+          {dealTo
+            ? <a href={dealTo} data-go={dealTo} className="font-mono text-brand-secondary tnum"
+                onClick={(e) => { e.preventDefault(); go(dealTo); }}>{q.dealRef}</a>
+            : <Pill xs text="Standalone" tone="neutral" />}
           <span className="font-mono tnum">Number assigned on issue</span>
         </>}
         actions={<Button color="primary" ico="quote" onClick={() => go("#/quotations/" + q.id + "?mode=preview")}>
@@ -199,15 +220,45 @@ export function BuilderBody({ q, onSaved, detail }: {
       <BuilderLayout
         form={<>
           <section className="flex min-w-0 flex-col gap-3">
-            <StepHead n={1} title="Details" hint="from the deal, frozen at issue" />
+            <StepHead n={1} title="Customer & dates" hint="all fields editable — leave Deal empty for standalone" />
             <Card>
               <FormSection>
-                <BillTo
-                  name={q.party.business ? q.party.name + " · " + q.party.business : q.party.name || "—"}
-                  address={q.party.address || [q.party.city, q.party.state].filter(Boolean).join(", ") || "—"}
-                  phone={q.party.phone || "—"}
-                  edit={<Button color="link-color" size="xs" ico="ext" data-go={dealTo}
-                    onClick={() => go(dealTo)}>Edit on the deal</Button>} />
+                <FieldRow cols={3}>
+                  <FormField id="qPartyName" label="Customer name" req>
+                    <Input id="qPartyName" defaultValue={q.party.name || ""} ph="Full name" />
+                  </FormField>
+                  <FormField id="qPartyBiz" label="Business / Company">
+                    <Input id="qPartyBiz" defaultValue={q.party.business || ""} ph="Company name (optional)" />
+                  </FormField>
+                  <FormField id="qDealRef" label="Deal ref (optional)" hint={dealTo
+                    ? <a href={dealTo} className="text-brand-secondary" onClick={(e) => { e.preventDefault(); go(dealTo); }}>Open deal {q.dealRef}</a>
+                    : "Leave blank for standalone quotation"}>
+                    <Input id="qDealRef" mono defaultValue={q.dealRef || ""} ph="e.g. DL-1042" />
+                  </FormField>
+                </FieldRow>
+                <FieldRow cols={3}>
+                  <FormField id="qPartyPhone" label="Phone">
+                    <Input id="qPartyPhone" defaultValue={q.party.phone || ""} ph="+91..." />
+                  </FormField>
+                  <FormField id="qPartyEmail" label="Email">
+                    <Input id="qPartyEmail" type="email" defaultValue={q.party.email || ""} ph="customer@example.com" />
+                  </FormField>
+                  <FormField id="qPartyGstin" label="Customer GSTIN">
+                    <Input id="qPartyGstin" mono defaultValue={q.party.gstin || ""} ph="Optional" />
+                  </FormField>
+                </FieldRow>
+                <FieldRow cols={3}>
+                  <FormField id="qPartyCity" label="City">
+                    <Input id="qPartyCity" defaultValue={q.party.city || ""} ph="City" />
+                  </FormField>
+                  <FormField id="qPartyState" label="State">
+                    <SelectInput id="qPartyState" defaultValue={q.party.state || ""}
+                      options={[{ v: "", l: "Select state…" }, ...STATES.map((s) => ({ v: s, l: s }))]} />
+                  </FormField>
+                  <FormField id="qPartyAddr" label="Address">
+                    <Input id="qPartyAddr" defaultValue={q.party.address === "—" ? "" : (q.party.address || "")} ph="Full address" />
+                  </FormField>
+                </FieldRow>
                 <FieldRow cols={3}>
                   <FormField id="qDate" label="Quotation date">
                     <DateInput id="qDate" defaultValue={q.quotationDate} onChange={mirror("date")} className="w-full" />
@@ -228,11 +279,14 @@ export function BuilderBody({ q, onSaved, detail }: {
           </section>
 
           <section className="flex min-w-0 flex-col gap-3">
-            <StepHead n={2} title="Plan and charges" />
+            <StepHead n={2} title="Plan and charges"
+              hint={plan ? undefined : "custom line items enabled"}
+              />
             <Card flush>
               <PlanBlock plan={plan} plans={plans} busy={busy} onChange={openPlanPicker}
+                onTogglePlan={togglePlan}
                 grandTotalPaise={q.grandTotalPaise}
-                count={count} onCount={setCount} onHsn={mirror("planHsn")} onTerm={mirror("termMonths")} />
+                count={count} onCount={setCount} onName={mirror("planName")} onHsn={mirror("planHsn")} onTerm={mirror("termMonths")} />
               <AddonBlock q={q} addons={addons} busy={busy} onAdd={addAddon} onRemove={removeAddon}
                 onName={mirrorAddon} />
             </Card>
@@ -247,7 +301,7 @@ export function BuilderBody({ q, onSaved, detail }: {
                     ph="Anything the customer should read alongside the price." />
                 </FormField>
                 <FormField id="qTerms" label="Commercial terms">
-                  <Textarea id="qTerms" rows={6} defaultValue={q.terms} onChange={mirror("terms")} />
+                  <Textarea id="qTerms" rows={7} defaultValue={q.terms || DEFAULT_QUOTATION_TERMS} onChange={mirror("terms")} />
                 </FormField>
               </FormSection>
             </Card>
@@ -281,16 +335,20 @@ export function BuilderBody({ q, onSaved, detail }: {
 /* The plan, as the top half of "what they are buying". A card BODY, not a card
    — its other half is the one-off charges, and the two share one surface
    because they are one answer. */
-function PlanBlock({ plan, plans, busy, onChange, count, onCount, onHsn, onTerm, grandTotalPaise }: {
+function PlanBlock({ plan, plans, busy, onChange, onTogglePlan, count, onCount, onName, onHsn, onTerm, grandTotalPaise }: {
   plan: ReturnType<typeof planItemOf>; plans: PlanRow[]; busy: boolean; grandTotalPaise: number;
-  onChange: () => void; count: number; onCount: (n: number) => void;
-  onHsn: (v: string) => void; onTerm: (v: string) => void;
+  onChange: () => void; onTogglePlan: (v: boolean) => void; count: number; onCount: (n: number) => void;
+  onName: (v: string) => void; onHsn: (v: string) => void; onTerm: (v: string) => void;
 }) {
-  if (!plan) return <div className="p-5 text-sm text-quaternary">No plan block.</div>;
+  if (!plan) return (
+    <div className="flex items-center justify-between gap-3 p-5">
+      <span className="text-sm text-tertiary">No plan block — using line items below only.</span>
+      <Button size="xs" color="secondary" ico="plus" isDisabled={busy} onClick={() => onTogglePlan(true)}>
+        Add plan line
+      </Button>
+    </div>
+  );
   const n = lineNet(plan);
-  /* The catalogue row this line was picked from, matched back by the stored
-     name. Absent for a hand-typed name or a tier since retired — the line
-     still renders, just without the feature list. */
   const cat = plans.find((c) => planLabel(c) === plan.name);
   const feats = cat ? (cat.features || []).map((f) => (typeof f === "string" ? f : f.text)).filter(Boolean) : [];
 
@@ -299,14 +357,14 @@ function PlanBlock({ plan, plans, busy, onChange, count, onCount, onHsn, onTerm,
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="text-lg font-semibold text-primary">
-            {plan.name || <span className="font-normal text-quaternary">No plan chosen yet</span>}
+            {plan.name || <span className="font-normal text-quaternary">Custom / Plan item</span>}
           </div>
           <div className="mt-0.5 text-sm text-tertiary">
             {cat && cat.subtitle ? cat.subtitle : plan.description || "SaaS subscription — billed for the full term"}
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-3">
-          <div className="text-right">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="text-right mr-1">
             <div className="font-mono text-lg font-semibold text-primary tnum">{inr(n.net)}</div>
             {n.disc ? (
               <div className="font-mono text-xs text-tertiary tnum">
@@ -314,22 +372,26 @@ function PlanBlock({ plan, plans, busy, onChange, count, onCount, onHsn, onTerm,
               </div>
             ) : null}
           </div>
-          <Button color="secondary" data-act="qt-plan" isDisabled={busy} onClick={onChange}>
-            {plan.name ? "Change plan" : "Choose a plan"}
+          <Button size="xs" color="secondary" data-act="qt-plan" isDisabled={busy} onClick={onChange}>
+            {plan.name ? "Pick from catalog" : "Choose a plan"}
+          </Button>
+          <Button size="xs" color="tertiary-destructive" isDisabled={busy} onClick={() => onTogglePlan(false)}>
+            Remove plan
           </Button>
         </div>
       </div>
 
-      {/* The features are what the tier IS, so they stay — but folded, because
-          ten chips between the plan name and the price being negotiated put the
-          two things being compared on different screens. */}
       <FeatureFold feats={feats} />
 
-      {/* The name is set by the picker, not typed — but it still has to go out
-          with the save, and `patch()` reads every field the same way. */}
-      <input type="hidden" id="pName" defaultValue={plan.name} />
-
       <FormSection>
+        <FieldRow cols={2}>
+          <FormField id="pName" label="Plan / Item title">
+            <Input id="pName" defaultValue={plan.name} onChange={onName} ph="e.g. Business · Signature or Custom Package" />
+          </FormField>
+          <FormField id="pDesc" label="Subtitle / Description">
+            <Input id="pDesc" defaultValue={plan.description || ""} ph="SaaS subscription — billed for the full term" />
+          </FormField>
+        </FieldRow>
         <FieldRow cols={3}>
           <FormField id="pHsn" label="HSN / SAC">
             <Input id="pHsn" mono defaultValue={plan.hsn} onChange={onHsn} />
@@ -444,15 +506,21 @@ function AddonBlock({ q, addons, busy, onAdd, onRemove, onName }: {
       {addons.length ? (
         <Table
           min="42rem"
-          cols={[{ label: "#", w: "2.5rem" }, { label: "Description" }, { label: "HSN / SAC", w: "8rem" },
+          cols={[{ label: "#", w: "2.5rem" }, { label: "Item & description" }, { label: "HSN / SAC", w: "8rem" },
             { label: "Discount", w: "10rem" }, { label: "Amount ₹", cls: "n", w: "9rem" }, { label: "", cls: "c", w: "3rem" }]}
           rows={addons.map((it, ix) => {
             const n = lineNet(it);
             return (
               <tr key={it.id}>
                 <td className="faint tnum">{ix + 1}</td>
-                <td><Input id={"a-nm-" + it.id} ariaLabel="Charge description" defaultValue={it.name}
-                  onChange={onName(it.id)} /></td>
+                <td>
+                  <div className="flex flex-col gap-1">
+                    <Input id={"a-nm-" + it.id} ariaLabel="Charge name" defaultValue={it.name}
+                      onChange={onName(it.id)} />
+                    <Input id={"a-ds-" + it.id} ariaLabel="Charge description" defaultValue={it.description || ""}
+                      ph="Description (optional)" />
+                  </div>
+                </td>
                 <td><Input id={"a-hs-" + it.id} mono ariaLabel="HSN or SAC code" defaultValue={it.hsn || ""} /></td>
                 <td>
                   <div className="flex items-center gap-1.5">

@@ -16,13 +16,13 @@ import {
   Alert, Button, Card, DateInput, FieldRow, FormField, FormSection, Icon, IconButton, Input, PageHeader, Pill,
   SectionHead, SelectInput, Table, Textarea, Timeline,
 } from "../../ui";
-import { BillTo, BuilderLayout, BuilderSummary, FeatureFold, StepHead } from "../Quotations/bits";
+import { BuilderLayout, BuilderSummary, FeatureFold, StepHead } from "../Quotations/bits";
 import { inr, fmtDate } from "../../ui/format";
 import { useNav } from "../../shell/AdminShell";
 import { useShell } from "../../shell/ShellContext";
 import { AppExceptions, SERVICE_MESSAGE, errMessage } from "../../../api/apiService";
 import { usePlanCatalogue } from "../Quotations/api";
-import { STATES, planLabel } from "../Quotations/helpers";
+import { DEFAULT_INVOICE_TERMS, STATES, planLabel } from "../Quotations/helpers";
 import { call, paiseToRupees, rupeesToPaise } from "./api";
 import type { InvoiceRow } from "./api";
 import { addonsOf, blockersOf, planItemOf } from "./helpers";
@@ -45,27 +45,34 @@ export function BuilderBody({ inv, onSaved, detail }: { inv: InvoiceRow; onSaved
   /* The one control whose CHOICE changes what else is on screen; the rest are
      read from the DOM at save time, same as the quotation builder. */
   const [taxMode, setTaxMode] = useState(inv.taxMode);
+  const [manualOverride, setManualOverride] = useState(!!inv.manualOverride || !inv.quotationId || !inv.dealRef);
+  const [includePlan, setIncludePlan] = useState(!!plan);
   const { toast } = useShell();
   const { go } = useNav();
 
   const v = (id: string) =>
     (document.getElementById(id) as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null)?.value ?? "";
 
-  /* Everything on the page, in one patch. Read fresh on every write — adding a
-     charge must not throw away what is already typed beside it. */
   const patch = (): InvoiceSaveInput => {
-    /* planAmountPaise only when the figure or its remark actually CHANGED: the
-       fields always carry a value, and the server demands a remark whenever the
-       amount is present, so sending it every time would ask for a remark on
-       saves that never touched it. The remark rides WITH the amount because
-       that is the only way the server takes it (SaveAll) -- so a remark-only
-       fix resends the amount unchanged. */
     const amtPaise = rupeesToPaise(v("nvAmt"));
     const sel = v("nvRemark");
     const remark = (sel === "other" ? v("nvRemarkOther") : sel).trim();
+    const rawDeal = v("nvDealRef").trim();
+    const rawQuote = v("nvQuoteId").trim();
     const amountChanged = !!plan && (amtPaise !== plan.amountPaise || remark !== (plan.remark || ""));
     return {
       rowVersion: inv.rowVersion,
+      dealRef: rawDeal || null,
+      quotationId: rawQuote ? Number(rawQuote) || null : null,
+      manualOverride,
+      billingName: v("nvBillName"),
+      billingBusiness: v("nvBillBiz"),
+      billingEmail: v("nvBillEmail"),
+      billingPhone: v("nvBillPhone"),
+      billingCity: v("nvBillCity"),
+      billingState: v("nvBillState"),
+      billingAddress: v("nvBillAddr"),
+      billingGstin: v("nvBillGstin").trim() || null,
       invoiceDate: v("nvDate") || undefined,
       dueDate: v("nvDue") || undefined,
       placeOfSupply: v("nvPos") || undefined,
@@ -76,8 +83,15 @@ export function BuilderBody({ inv, onSaved, detail }: { inv: InvoiceRow; onSaved
       paymentDate: v("nvPayDate") || undefined,
       paymentMode: v("nvPayMode") || undefined,
       paymentReference: v("nvPayRef"),
-      planAmountPaise: amountChanged ? amtPaise : undefined,
-      planRemark: amountChanged ? remark : undefined,
+      includePlan,
+      ...(includePlan && plan ? {
+        planDescription: v("nvPlanDesc"),
+        planHsn: v("nvPlanHsn"),
+        installmentSeq: v("nvSeq") ? Number(v("nvSeq")) : null,
+        installmentCount: v("nvCount") ? Number(v("nvCount")) : null,
+        planAmountPaise: amountChanged ? amtPaise : undefined,
+        planRemark: remark || undefined,
+      } : {}),
       addons: addons.map((a) => ({
         itemId: a.id, description: v("a-nm-" + a.id), hsn: v("a-hs-" + a.id),
         amountPaise: rupeesToPaise(v("a-am-" + a.id)),
@@ -85,13 +99,10 @@ export function BuilderBody({ inv, onSaved, detail }: { inv: InvoiceRow; onSaved
     };
   };
 
-  /* Save is the end of the builder, so it lands on the invoice rather than
-     leaving you on the form you just finished. The mid-edit writes below (add
-     or remove a charge) stay put — those are steps, not the finish. */
   const save = () => {
     const body = patch();
-    if (body.planAmountPaise !== undefined && !body.planRemark) {
-      setErr("A remark is required \u2014 what this figure is. Pick a preset, or Other and type one.");
+    if (body.planAmountPaise !== undefined && body.quotationId && !manualOverride && !body.planRemark) {
+      setErr("A remark is required — or enable Manual Override to edit amounts freely.");
       return;
     }
     setErr(null); setBusy(true);
@@ -100,10 +111,6 @@ export function BuilderBody({ inv, onSaved, detail }: { inv: InvoiceRow; onSaved
       .catch((e: unknown) => { setErr(errMessage(e)); setBusy(false); });
   };
 
-  /* Adding or removing a charge saves the rest of the page first, then acts on
-     the row version that write returned — same order the prototype uses.
-     Otherwise the second request 409s on a stale rowVersion, or whatever is
-     typed in the other blocks is lost. */
   const withQuietSave = (label: string, then: (rowVersion: number) => Promise<unknown>) => {
     setErr(null); setBusy(true);
     call(AdminOpsService.saveInvoice(inv.id, patch()))
@@ -112,20 +119,25 @@ export function BuilderBody({ inv, onSaved, detail }: { inv: InvoiceRow; onSaved
       .catch((e: unknown) => setErr(errMessage(e)))
       .finally(() => setBusy(false));
   };
+  const togglePlan = (nextInclude: boolean) => {
+    setIncludePlan(nextInclude);
+    withQuietSave(nextInclude ? "Plan block added." : "Plan block removed.", (rowVersion) =>
+      call(AdminOpsService.saveInvoice(inv.id, { ...patch(), rowVersion, includePlan: nextInclude })));
+  };
   const addAddon = () => withQuietSave("Charge added.", (rowVersion) =>
     call(AdminOpsService.addInvoiceAddon(inv.id, { rowVersion })));
   const removeAddon = (itemId: number) => withQuietSave("Charge removed.", (rowVersion) =>
     call(AdminOpsService.removeInvoiceAddon(inv.id, itemId, rowVersion)));
 
-  const dealTo = "#/deals/" + inv.dealRef;
+  const dealTo = inv.dealRef ? "#/deals/" + inv.dealRef : null;
   const quoteTo = inv.quotationId ? "#/quotations/" + inv.quotationId : null;
 
-  /* The lines above the tax block. Display only — every figure is what the
-     server last computed, and it recomputes them again on save. */
   const lines = [
-    { k: "Plan" + (plan && plan.installmentCount
+    ...(plan ? [{
+      k: "Plan" + (plan.installmentCount
         ? " · installment " + plan.installmentSeq + " of " + plan.installmentCount : ""),
-      v: inr(plan ? plan.amountPaise : 0) },
+      v: inr(plan.amountPaise),
+    }] : []),
     ...(addons.length ? [{ k: "One-off charges", v: inr(addons.reduce((a, i) => a + i.amountPaise, 0)) }] : []),
     { k: "Subtotal", v: inr(inv.subtotalPaise), rule: true },
     { k: taxMode !== "not_applicable" ? "Taxable value" : "Amount", v: inr(inv.taxableTotalPaise), rule: true },
@@ -133,23 +145,20 @@ export function BuilderBody({ inv, onSaved, detail }: { inv: InvoiceRow; onSaved
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
-      {/* The header is the quotation builder's, line for line: same eyebrow,
-          same meta row carrying the record's own links, one primary. The
-          "source strip" card that used to sit under it repeated the deal ref,
-          the quotation number and the total — all three are already on this
-          screen, in the meta, the plan line and the summary. */}
       <PageHeader
         eyebrow="Step 2 of 2"
-        title="New invoice"
+        title="Edit invoice draft"
         back={{ label: "Back to the invoice", to: detail }}
         meta={<>
           <Pill dot text="Draft" />
-          <a href={dealTo} data-go={dealTo} className="font-mono text-brand-secondary tnum"
-            onClick={(e) => { e.preventDefault(); go(dealTo); }}>{inv.dealRef}</a>
+          {dealTo
+            ? <a href={dealTo} data-go={dealTo} className="font-mono text-brand-secondary tnum"
+                onClick={(e) => { e.preventDefault(); go(dealTo); }}>{inv.dealRef}</a>
+            : <Pill xs text="Standalone" tone="neutral" />}
           {quoteTo
             ? <a href={quoteTo} data-go={quoteTo} className="font-mono text-brand-secondary tnum"
-                onClick={(e) => { e.preventDefault(); go(quoteTo); }}>{inv.quotationNumber || "quotation"}</a>
-            : <Pill xs text="quotation_required" tone="bad" />}
+                onClick={(e) => { e.preventDefault(); go(quoteTo); }}>{inv.quotationNumber || "quotation #" + inv.quotationId}</a>
+            : <Pill xs text="No quotation" tone="neutral" />}
           <span className="font-mono tnum">Number assigned on issue</span>
         </>}
         actions={<Button color="primary" ico="quote" onClick={() => go("#/invoices/" + inv.id + "?mode=preview")}>
@@ -160,12 +169,48 @@ export function BuilderBody({ inv, onSaved, detail }: { inv: InvoiceRow; onSaved
       <BuilderLayout
         form={<>
           <section className="flex min-w-0 flex-col gap-3">
-            <StepHead n={1} title="Details" hint="billing comes from the deal and is edited there; issue re-reads it" />
+            <StepHead n={1} title="Billing & dates" hint="all fields directly editable — leave Deal / Quote blank for standalone" />
             <Card>
               <FormSection>
-                <BillTo name={inv.billing.name || "—"} address={inv.billing.address || "—"} phone={inv.billing.phone || "—"}
-                  edit={<Button color="link-color" size="xs" ico="ext" data-go={dealTo}
-                    onClick={() => go(dealTo)}>Edit on the deal</Button>} />
+                <FieldRow cols={3}>
+                  <FormField id="nvBillName" label="Customer / Billing name" req>
+                    <Input id="nvBillName" defaultValue={inv.billing.name || ""} ph="Full name" />
+                  </FormField>
+                  <FormField id="nvBillBiz" label="Business / Company">
+                    <Input id="nvBillBiz" defaultValue={inv.billing.business || ""} ph="Company name (optional)" />
+                  </FormField>
+                  <FormField id="nvBillPhone" label="Phone">
+                    <Input id="nvBillPhone" defaultValue={inv.billing.phone || ""} ph="+91..." />
+                  </FormField>
+                </FieldRow>
+                <FieldRow cols={3}>
+                  <FormField id="nvBillEmail" label="Email">
+                    <Input id="nvBillEmail" type="email" defaultValue={inv.billing.email || ""} ph="billing@example.com" />
+                  </FormField>
+                  <FormField id="nvBillGstin" label="Customer GSTIN">
+                    <Input id="nvBillGstin" mono defaultValue={inv.billing.gstin || ""} ph="Optional" />
+                  </FormField>
+                  <FormField id="nvBillAddr" label="Billing address">
+                    <Input id="nvBillAddr" defaultValue={inv.billing.address || ""} ph="Full billing address" />
+                  </FormField>
+                </FieldRow>
+                <FieldRow cols={3}>
+                  <FormField id="nvBillCity" label="City">
+                    <Input id="nvBillCity" defaultValue={inv.billing.city || ""} ph="City" />
+                  </FormField>
+                  <FormField id="nvBillState" label="State">
+                    <SelectInput id="nvBillState" defaultValue={inv.billing.state || ""}
+                      options={[{ v: "", l: "Select state…" }, ...STATES.map((s) => ({ v: s, l: s }))]} />
+                  </FormField>
+                  <div className="grid grid-cols-2 gap-2">
+                    <FormField id="nvDealRef" label="Deal ref">
+                      <Input id="nvDealRef" mono defaultValue={inv.dealRef || ""} ph="Optional" />
+                    </FormField>
+                    <FormField id="nvQuoteId" label="Quote ID">
+                      <Input id="nvQuoteId" type="number" mono defaultValue={inv.quotationId ? String(inv.quotationId) : ""} ph="Optional" />
+                    </FormField>
+                  </div>
+                </FieldRow>
                 <FieldRow cols={3}>
                   <FormField id="nvDate" label="Invoice date">
                     <DateInput id="nvDate" defaultValue={inv.invoiceDate} className="w-full" />
@@ -178,6 +223,15 @@ export function BuilderBody({ inv, onSaved, detail }: { inv: InvoiceRow; onSaved
                       options={STATES.map((s) => ({ v: s, l: s }))} />
                   </FormField>
                 </FieldRow>
+                <label className="flex items-center gap-2 pt-1 text-xs font-medium text-secondary cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={manualOverride}
+                    onChange={(e) => setManualOverride(e.target.checked)}
+                    className="size-4 accent-brand-solid"
+                  />
+                  Manual Override — edit any amount freely (bypasses deal cap &amp; quotation-total lock)
+                </label>
               </FormSection>
             </Card>
           </section>
@@ -185,7 +239,7 @@ export function BuilderBody({ inv, onSaved, detail }: { inv: InvoiceRow; onSaved
           <section className="flex min-w-0 flex-col gap-3">
             <StepHead n={2} title="Plan and charges" />
             <Card flush>
-              <PlanBlock inv={inv} plan={plan} />
+              <PlanBlock inv={inv} plan={plan} busy={busy} onTogglePlan={togglePlan} />
               <AddonBlock addons={addons} busy={busy} onAdd={addAddon} onRemove={removeAddon} />
             </Card>
           </section>
@@ -222,7 +276,7 @@ export function BuilderBody({ inv, onSaved, detail }: { inv: InvoiceRow; onSaved
                     ph="Anything the customer should read alongside the figures." />
                 </FormField>
                 <FormField id="nvTerms" label="Payment terms">
-                  <Textarea id="nvTerms" rows={6} defaultValue={inv.terms} />
+                  <Textarea id="nvTerms" rows={7} defaultValue={inv.terms || DEFAULT_INVOICE_TERMS} />
                 </FormField>
               </FormSection>
             </Card>
@@ -248,50 +302,74 @@ export function BuilderBody({ inv, onSaved, detail }: { inv: InvoiceRow; onSaved
    the name stored on the line -- the same match the detail page and the
    quotation builder make. A hand-typed name, or a tier since retired, simply
    renders without them. */
-function PlanBlock({ inv, plan }: { inv: InvoiceRow; plan: ReturnType<typeof planItemOf> }) {
+function PlanBlock({ inv, plan, busy, onTogglePlan }: {
+  inv: InvoiceRow; plan: ReturnType<typeof planItemOf>; busy: boolean; onTogglePlan: (v: boolean) => void;
+}) {
   const { plans } = usePlanCatalogue();
-  /* Which remark is chosen is STATE, because "Other" is the one answer that
-     opens a second field — and a field for an answer nobody gave should not
-     be on screen. `patch()` still reads both controls off the DOM: the select
-     carries its value, and the free-text input exists exactly when it is the
-     one being read. */
   const stored = plan ? plan.remark || "" : "";
   const storedIsPreset = REMARK_PRESETS.indexOf(stored) >= 0;
-  const [remark, setRemark] = useState(storedIsPreset ? stored : "other");
-  if (!plan) return <p className="p-5 text-sm text-tertiary">No plan block.</p>;
+  const [remark, setRemark] = useState(stored ? (storedIsPreset ? stored : "other") : "other");
+  if (!plan) return (
+    <div className="flex items-center justify-between gap-3 p-5">
+      <span className="text-sm text-tertiary">No main line item — using charges below only.</span>
+      <Button size="xs" color="secondary" ico="plus" isDisabled={busy} onClick={() => onTogglePlan(true)}>
+        Add main line item
+      </Button>
+    </div>
+  );
   const cat = plans.find((c) => planLabel(c) === plan.description);
   const feats = cat ? (cat.features || []).map((f) => (typeof f === "string" ? f : f.text)).filter(Boolean) : [];
   return (
     <div className="flex flex-col gap-4 p-5">
-      <div className="flex items-start gap-3">
+      <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <div className="text-lg font-semibold text-primary">{plan.description}</div>
+          <div className="text-lg font-semibold text-primary">{plan.description || "Main line item"}</div>
           <div className="mt-0.5 text-sm text-tertiary">
-            {inv.quotationNumber || "Accepted quotation"} ·{" "}
+            {inv.quotationNumber || (inv.quotationId ? `Quotation #${inv.quotationId}` : "Standalone")} ·{" "}
             {plan.installmentCount
               ? "installment " + plan.installmentSeq + " of " + plan.installmentCount
               : "full amount"}
           </div>
         </div>
-        <div className="shrink-0 font-mono text-display-xs font-semibold text-primary tnum">
-          {inr(plan.amountPaise)}</div>
+        <div className="flex items-center gap-3">
+          <div className="shrink-0 font-mono text-display-xs font-semibold text-primary tnum">
+            {inr(plan.amountPaise)}
+          </div>
+          <Button size="xs" color="tertiary-destructive" isDisabled={busy} onClick={() => onTogglePlan(false)}>
+            Remove
+          </Button>
+        </div>
       </div>
 
-      {/* Read live from the catalogue by the name on the line, same as the
-          quotation builder — and folded the same way, so the tier's ten chips
-          do not stand between the amount and the field that changes it. */}
       <FeatureFold feats={feats} />
+
+      <FieldRow cols={2}>
+        <FormField id="nvPlanDesc" label="Description">
+          <Input id="nvPlanDesc" defaultValue={plan.description} ph="e.g. Subscription / Consulting" />
+        </FormField>
+        <div className="grid grid-cols-3 gap-2">
+          <FormField id="nvPlanHsn" label="HSN / SAC">
+            <Input id="nvPlanHsn" mono defaultValue={plan.hsn || "998314"} />
+          </FormField>
+          <FormField id="nvSeq" label="Inst. #">
+            <Input id="nvSeq" type="number" defaultValue={plan.installmentSeq ? String(plan.installmentSeq) : ""} ph="Opt." />
+          </FormField>
+          <FormField id="nvCount" label="Of total">
+            <Input id="nvCount" type="number" defaultValue={plan.installmentCount ? String(plan.installmentCount) : ""} ph="Opt." />
+          </FormField>
+        </div>
+      </FieldRow>
 
       <FieldRow cols={3}>
         <FormField id="nvAmt" label="Amount ₹">
           <Input id="nvAmt" type="number" defaultValue={paiseToRupees(plan.amountPaise)} mono />
         </FormField>
-        <FormField id="nvRemark" label="Remark" req>
+        <FormField id="nvRemark" label="Remark">
           <SelectInput id="nvRemark" value={remark} onChange={setRemark}
-            options={REMARK_PRESETS.map((r) => ({ v: r, l: r })).concat([{ v: "other", l: "Other…" }])} />
+            options={REMARK_PRESETS.map((r) => ({ v: r, l: r })).concat([{ v: "other", l: "Other / Custom…" }])} />
         </FormField>
         {remark === "other" ? (
-          <FormField id="nvRemarkOther" label="Custom remark" req>
+          <FormField id="nvRemarkOther" label="Custom remark">
             <Input id="nvRemarkOther" defaultValue={storedIsPreset ? "" : stored}
               ph="e.g. Registration amount, balance payment" />
           </FormField>

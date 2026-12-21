@@ -58,8 +58,9 @@ export default function IssueModal({ inv, onClose, run }: {
               </ul>
             </Alert>
           : <Alert tone="ok" ico="check" title="Validation passed.">
-              The line, the billing block and the due date are in place. That this total matches the
-              accepted quotation and still fits what is uninvoiced on the deal is the server's own last check.
+              {inv.manualOverride || !inv.dealRef || !inv.quotationId
+                ? "The line items, billing block, and due date are in place (manual / standalone checks)."
+                : "The line, the billing block and the due date are in place. That this total matches the accepted quotation and still fits what is uninvoiced on the deal is the server's own last check."}
             </Alert>}
 
         <KvList pairs={[

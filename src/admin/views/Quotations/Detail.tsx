@@ -144,9 +144,9 @@ export default function QuotationDetail({ id, tab, params }: {
   const canAccept = can("quotations", "accept");
   if (canAccept && (q.status === "issued" || q.status === "rejected" || q.status === "expired"))
     items.push({ icon: "check", label: "Mark accepted",
-      title: "Writes " + inr(q.grandTotalPaise) + " to " + q.dealRef,
+      title: q.dealRef ? ("Writes " + inr(q.grandTotalPaise) + " to " + q.dealRef) : "Mark standalone quotation accepted",
       act: () => modal(<ConfirmModal title="Mark this quotation accepted?" verb="Mark accepted"
-        body={"This writes " + inr(q.grandTotalPaise) + " as the deal value on " + q.dealRef + "."}
+        body={q.dealRef ? ("This writes " + inr(q.grandTotalPaise) + " as the deal value on " + q.dealRef + ".") : "This marks the standalone quotation as accepted."}
         onClose={closeLayer}
         onConfirm={() => { closeLayer(); doAction("Accepting", () => call(AdminOpsService.acceptQuotation(q.id))); }} />) });
   if (canAccept && q.status === "issued")
@@ -210,7 +210,7 @@ export default function QuotationDetail({ id, tab, params }: {
                   })
                   .catch((e: unknown) => {
                     toast(errMessage(e), "bad");
-                    go("#/invoices?new=1&deal=" + encodeURIComponent(q.dealRef));
+                    go(q.dealRef ? "#/invoices?new=1&deal=" + encodeURIComponent(q.dealRef) : "#/invoices?new=1");
                   });
               }}
             >
@@ -293,7 +293,7 @@ function facts(q: QuotationRow, go: (h: string) => void): [ReactNode, ReactNode]
       onClick={(e) => { e.preventDefault(); go(to); }}>{label}</a>
   );
   const rows: ([ReactNode, ReactNode] | null)[] = [
-    ["Deal", link("#/deals/" + q.dealRef, q.dealRef)],
+    ["Deal", q.dealRef ? link("#/deals/" + q.dealRef, q.dealRef) : <Pill xs text="Standalone" tone="neutral" />],
     ["Customer", <>{q.party.name} <span className="text-tertiary">{q.party.city || ""}</span></>],
     ["Owner", q.owner ? q.owner.name : null],
     ["Created", fmtDate(q.createdAt) + (q.createdBy ? " by " + q.createdBy.name : "")],
@@ -319,7 +319,7 @@ function facts(q: QuotationRow, go: (h: string) => void): [ReactNode, ReactNode]
    makes the point well: the version history IS the negotiation — 4.8L, then
    4.2L, then 4.4L accepted — and a tab was hiding the plot. */
 export function VersionRail({ q, onRevise }: { q: QuotationRow; onRevise?: () => void }) {
-  const { versions } = useQuotationVersions(q.dealRef);
+  const { versions } = useQuotationVersions(q);
   const { go } = useNav();
   /* Cancelled drafts are not versions of the negotiation — nobody ever saw
      them. Three identical "v3" chips is what a failed Revise click leaves
@@ -429,7 +429,7 @@ function DocumentTab({ q, onView }: { q: QuotationRow; onView: () => void }) {
 }
 
 function VersionsTab({ q }: { q: QuotationRow }) {
-  const { versions } = useQuotationVersions(q.dealRef);
+  const { versions } = useQuotationVersions(q);
   const { go } = useNav();
   return (
     <Table

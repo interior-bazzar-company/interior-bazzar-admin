@@ -183,7 +183,7 @@ function QuotationsList() {
   const exportCsv = () => {
     const out: (string | number)[][] = [["quotation_number", "version", "status", "deal_ref",
       "customer", "value_paise", "quotation_date", "valid_until", "issued_at", "owner"]];
-    rows.forEach((x) => out.push([x.quotationNumber || "", x.version, x.status, x.dealRef,
+    rows.forEach((x) => out.push([x.quotationNumber || "", x.version, x.status, x.dealRef || "Standalone",
       partyLine(x), x.grandTotalPaise, x.quotationDate || "", x.validUntil || "",
       x.issuedAt || "", x.owner ? x.owner.name : ""]));
     const csv = out.map((r) => r.map((c) => '"' + String(c).replace(/"/g, '""') + '"').join(",")).join("\n");
@@ -287,7 +287,7 @@ function QuotationsTable({ rows, p, go, onUnfilter, openPick }: {
           ...(q.status === "draft" && can("quotations", "edit")
             ? [{ icon: "edit", label: "Edit draft", act: () => go(to + "?mode=edit") }]
             : []),
-          { icon: "deal", label: "Open the deal", act: () => go("#/deals/" + q.dealRef) },
+          ...(q.dealRef ? [{ icon: "deal" as const, label: "Open the deal", act: () => go("#/deals/" + q.dealRef) }] : []),
         ];
         return (
           <tr key={q.id} className="clickable" data-go={to} onClick={() => go(to)}>
@@ -301,7 +301,7 @@ function QuotationsTable({ rows, p, go, onUnfilter, openPick }: {
               <Pill dot text={STATUS_LABEL[q.status]} tone={STATUS_TONE[q.status] || "neutral"} />
               <div className="cell-2">v{q.version} · {q.issuedAt ? "issued " + fmtDate(q.issuedAt) : "made " + fmtDate(q.createdAt)}</div>
             </td>
-            <td className="mono">{q.dealRef}</td>
+            <td className="mono">{q.dealRef || <span className="font-sans text-quaternary">Standalone</span>}</td>
             <td className="n">{inr(q.grandTotalPaise)}</td>
             <td><ValidityChip q={q} /></td>
             <td>{q.owner ? q.owner.name : <span className="text-quaternary">—</span>}</td>

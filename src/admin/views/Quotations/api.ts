@@ -70,24 +70,31 @@ export function useQuotationsList(
   return state;
 }
 
-/** Every quotation on the same deal, newest first — the version set. The rail
- *  and the Versions tab both read it, and the API already answers this exact
- *  question with `?deal=`, so there is no separate versions endpoint to add. */
-export function useQuotationVersions(dealRef: string | null): { versions: QuotationRow[] } {
+/** Quotations on the same deal plus the explicit parent/revision family.
+ *  Standalone revisions have no deal to query, and a revision can be attached
+ *  to a deal different from its source, so both relationships are needed. */
+export function useQuotationVersions(q: Pick<QuotationRow, "id" | "dealRef">): { versions: QuotationRow[] } {
   const [versions, setVersions] = useState<QuotationRow[]>([]);
   useEffect(() => {
-    if (!dealRef) { setVersions([]); return; }
     let cancelled = false;
-    call(AdminOpsService.quotations({ deal: dealRef, pageSize: 50 }))
-      .then((data: QuotationsListResponse) => {
+    const dealRows = q.dealRef
+      ? call(AdminOpsService.quotations({ deal: q.dealRef, pageSize: 50 }))
+      : Promise.resolve({ quotations: [], total: 0, pageNo: 1, pageSize: 50 });
+    Promise.all([
+      dealRows,
+      call(AdminOpsService.quotations({ lineage: q.id, pageSize: 50 })),
+    ])
+      .then(([dealData, lineageData]: [QuotationsListResponse, QuotationsListResponse]) => {
         if (cancelled) return;
-        const rows = (data.quotations || []).slice();
+        const byId = new Map<number, QuotationRow>();
+        for (const row of [...(dealData.quotations || []), ...(lineageData.quotations || [])]) byId.set(row.id, row);
+        const rows = [...byId.values()];
         rows.sort((a, b) => a.version - b.version || a.id - b.id);
         setVersions(rows);
       })
       .catch(() => { if (!cancelled) setVersions([]); });
     return () => { cancelled = true; };
-  }, [dealRef]);
+  }, [q.id, q.dealRef]);
   return { versions };
 }
 

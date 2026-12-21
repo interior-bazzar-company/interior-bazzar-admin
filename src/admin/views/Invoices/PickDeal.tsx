@@ -60,9 +60,13 @@ function useBilled(): Billed {
         const b: Billed = { byDeal: {}, byQuote: {} };
         (d.invoices || []).forEach((inv) => {
           if (inv.status === "cancelled") return;
-          const c = b.byDeal[inv.dealRef] || (b.byDeal[inv.dealRef] = { n: 0 });
-          c.n += 1;
-          b.byQuote[inv.quotationId] = (b.byQuote[inv.quotationId] || 0) + 1;
+          if (inv.dealRef) {
+            const c = b.byDeal[inv.dealRef] || (b.byDeal[inv.dealRef] = { n: 0 });
+            c.n += 1;
+          }
+          if (inv.quotationId) {
+            b.byQuote[inv.quotationId] = (b.byQuote[inv.quotationId] || 0) + 1;
+          }
         });
         setBilled(b);
       })
@@ -79,6 +83,8 @@ function installmentsOf(q: QuotationRow | null): number {
 
 export default function PickInvoice({ dealRef }: { dealRef: string }) {
   const { go } = useNav();
+  const { toast } = useShell();
+  const [busy, setBusy] = useState(false);
 
   usePageChrome({ crumbs: <TbTitle label="Invoices" to="#/invoices" />, right: null, parent: "#/invoices" });
 
@@ -88,16 +94,27 @@ export default function PickInvoice({ dealRef }: { dealRef: string }) {
       action={<Button color="primary" onClick={() => go("#/invoices")}>Back to invoices</Button>} />
   );
 
+  const createStandalone = () => {
+    setBusy(true);
+    call(AdminOpsService.createInvoice(dealRef || null, null, { manualOverride: true }))
+      .then((row) => { toast("Standalone invoice drafted."); go("#/invoices/" + row.id + "?mode=edit"); })
+      .catch((e: unknown) => { toast(errMessage(e), "bad"); setBusy(false); });
+  };
+
   return (
     <div className="flex flex-col gap-4">
-      {/* One header for both halves — the question changes, the step does not,
-          so the eyebrow stays put and only the title moves. */}
       <PageHeader
         eyebrow={dealRef ? "Step 2 of 2" : "Step 1 of 2"}
-        title={dealRef ? "Which quotation is this billed against?" : "Which deal is this for?"}
-        meta={"Both the deal and the quotation are required. Neither is assumed"
-          + (dealRef ? "." : " — only deals with an accepted quotation appear below.")}
-        actions={<Button color="secondary" data-go="#/invoices" onClick={() => go("#/invoices")}>Cancel</Button>} />
+        title={dealRef ? "Pick quotation, or bill without quotation" : "Pick a deal, or create standalone"}
+        meta={dealRef
+          ? "Link to a quotation for automatic amounts, or bill this deal directly without one."
+          : "Link to a deal + quotation, or create a free standalone invoice with no connection."}
+        actions={<>
+          <Button color="secondary" data-go="#/invoices" onClick={() => go("#/invoices")}>Cancel</Button>
+          <Button color="primary" ico="plus" isLoading={busy} onClick={createStandalone}>
+            {dealRef ? "Bill deal without quotation" : "Create standalone invoice"}
+          </Button>
+        </>} />
       {dealRef ? <QuotationStep dealRef={dealRef} /> : <DealStep />}
     </div>
   );
@@ -118,7 +135,7 @@ function DealStep() {
     call(AdminOpsService.quotations({ status: "accepted", pageSize: 200 }))
       .then((d) => {
         const m: Record<string, QuotationRow> = {};
-        (d.quotations || []).forEach((qt) => { m[qt.dealRef] = qt; });
+        (d.quotations || []).forEach((qt) => { if (qt.dealRef) m[qt.dealRef] = qt; });
         setAccepted(m);
       })
       .catch(() => undefined);

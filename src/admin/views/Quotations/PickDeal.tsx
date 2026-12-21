@@ -53,6 +53,7 @@ export default function PickDeal() {
       if (r.response === false) return;
       const m: Record<string, { n: number; live: boolean }> = {};
       r.data.quotations.forEach((qt) => {
+        if (!qt.dealRef) return;
         const c = m[qt.dealRef] || (m[qt.dealRef] = { n: 0, live: false });
         c.n += 1;
         if (qt.status === "issued" || qt.status === "accepted") c.live = true;
@@ -83,8 +84,8 @@ export default function PickDeal() {
      usually land first. */
   const list = hits && hits.filter((d) => !(chains[d.ref] && chains[d.ref].live));
 
-  const pick = (ref: string) => {
-    setErr(null); setBusy(ref);
+  const pick = (ref: string | null) => {
+    setErr(null); setBusy(ref || "standalone");
     call(AdminOpsService.createQuotation(ref))
       .then((row) => { toast("Quotation drafted."); go("#/quotations/" + row.id + "?mode=edit"); })
       .catch((e: unknown) => { setErr(errMessage(e)); setBusy(null); });
@@ -98,13 +99,16 @@ export default function PickDeal() {
 
   return (
     <div className="flex flex-col gap-4">
-      {/* The eyebrow carries the step. This is half of a two-part act, and a
-          page that does not say so reads as a list somebody landed on. */}
       <PageHeader
         eyebrow="Step 1 of 2"
-        title="Which deal is this for?"
-        meta="A quotation cannot exist without a deal — closed deals are excluded, reopen the deal first."
-        actions={<Button color="secondary" data-go="#/quotations" onClick={() => go("#/quotations")}>Cancel</Button>} />
+        title="Pick a deal, or start standalone"
+        meta="Link to a live deal to pre-fill contact details, or start an independent quotation without any deal."
+        actions={<>
+          <Button color="secondary" data-go="#/quotations" onClick={() => go("#/quotations")}>Cancel</Button>
+          <Button color="primary" ico="plus" isLoading={busy === "standalone"} onClick={() => pick(null)}>
+            Create standalone quotation
+          </Button>
+        </>} />
 
       {err ? <Alert tone="bad" title={err} /> : null}
 

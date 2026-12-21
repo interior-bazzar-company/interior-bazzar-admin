@@ -60,8 +60,9 @@ export default function IssueModal({ q, onClose, run }: {
               </ul>
             </Alert>
           : <Alert tone="ok" ico="check" title="Validation passed.">
-              A plan with a term of {plan && plan.termMonths ? plan.termMonths : 0} months, totals
-              that reconcile, and a validity date in the future.
+              {plan && plan.termMonths
+                ? `A plan with a term of ${plan.termMonths} months, totals that reconcile, and a validity date in the future.`
+                : "Line items, party details, totals that reconcile, and a validity date in the future."}
             </Alert>}
 
         <KvList pairs={[

@@ -175,9 +175,9 @@ export function can(moduleKey: string, action?: string): boolean {
 }
 export const canWrite = (moduleKey: string, action?: string) => can(moduleKey, action || "edit");
 
-/** May this user create Razorpay Payment Links? Requires deals, quotations, AND invoices. */
+/** May this user create Razorpay Payment Links from an invoice or an issuable quotation? */
 export function canGeneratePaymentLink(): boolean {
-  return can("deals") && can("quotations") && can("invoices");
+  return can("invoices", "create") || can("quotations", "issue");
 }
 
 /* ================================================== RECORD SCOPE ========

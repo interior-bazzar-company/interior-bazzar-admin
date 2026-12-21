@@ -27,6 +27,8 @@ import { planLabel } from "../Quotations/helpers";
 import { daysFrom } from "../Deals/useDeals";
 import { EventLog, ProofsBlock } from "./Form";
 import ReasonModal from "./ReasonModal";
+import PaymentLinkModal from "../Quotations/PaymentLinkModal";
+import { canGeneratePaymentLink } from "../../auth/session";
 
 /* The prototype's order (views-invoice.js detail): what was bought, then
    the paper, then the money, then the log. */
@@ -97,6 +99,15 @@ export default function InvoiceDetail({ id, tab, params }: {
   }
   if (isDraft && can("invoices", "edit"))
     items.push({ icon: "check", label: "Save as draft", title: "Keeps everything applied so far. No number is assigned.", act: saveDraft });
+  if (can("invoices", "create"))
+    items.push({
+      icon: "plus",
+      label: "Duplicate as draft",
+      title: "Clones line items and billing details into a new editable draft",
+      act: () => call(AdminOpsService.duplicateInvoice(inv.id))
+        .then((row) => { toast("Duplicated into a new draft."); go("#/invoices/" + row.id + "?mode=edit"); })
+        .catch((e: unknown) => toast(errMessage(e), "bad")),
+    });
   if (inv.status !== "cancelled" && can("invoices", "cancel"))
     items.push(isDraft
       ? { icon: "x", label: "Cancel draft", title: "Consumes no number, so nothing dangles", tone: "bad", act: openCancel }
@@ -108,7 +119,7 @@ export default function InvoiceDetail({ id, tab, params }: {
   const balance = inv.grandTotalPaise - received;
   const over = overdueDays(inv);
 
-  const dealTo = "#/deals/" + inv.dealRef;
+  const dealTo = inv.dealRef ? "#/deals/" + inv.dealRef : null;
 
   return (
     <div className="flex min-w-0 flex-col gap-5">
@@ -119,12 +130,14 @@ export default function InvoiceDetail({ id, tab, params }: {
         meta={<>
           <Pill dot text={STATUS_LABEL[inv.status]} tone={STATUS_TONE[inv.status]} />
           <span className="truncate">{inv.billing.name || "—"}</span>
-          <a href={dealTo} data-go={dealTo} className="font-mono text-brand-secondary tnum"
-            onClick={(e) => { e.preventDefault(); go(dealTo); }}>{inv.dealRef}</a>
+          {dealTo
+            ? <a href={dealTo} data-go={dealTo} className="font-mono text-brand-secondary tnum"
+                onClick={(e) => { e.preventDefault(); go(dealTo); }}>{inv.dealRef}</a>
+            : <Pill xs text="Standalone" tone="neutral" />}
           {inv.quotationId
             ? <span>against <a href={"#/quotations/" + inv.quotationId} className="font-mono text-brand-secondary tnum"
                 onClick={(e) => { e.preventDefault(); go("#/quotations/" + inv.quotationId); }}>
-                {inv.quotationNumber || "quotation"}</a></span>
+                {inv.quotationNumber || "quotation #" + inv.quotationId}</a></span>
             : null}
         </>}
         actions={<>
@@ -132,6 +145,25 @@ export default function InvoiceDetail({ id, tab, params }: {
             ? <MoreMenu items={items} label="Actions" data-act="in-more"
                 aria-label="Everything this invoice can do" />
             : null}
+          {canGeneratePaymentLink() && inv.status !== "cancelled" && balance > 0 ? (
+            <Button
+              color="secondary"
+              ico="cash"
+              onClick={() =>
+                modal(
+                  <PaymentLinkModal
+                    invoice={inv}
+                    dealRef={inv.dealRef}
+                    onClose={closeLayer}
+                    onSuccess={() => bump()}
+                  />,
+                  "md"
+                )
+              }
+            >
+              Razorpay Link
+            </Button>
+          ) : null}
           <Button color="primary" ico="invoice" onClick={() => go(to({ mode: "preview" }))}>
             {isDraft ? "Preview & issue" : "View document"}
           </Button>
@@ -151,8 +183,11 @@ export default function InvoiceDetail({ id, tab, params }: {
           sub: inv.taxMode === "not_applicable" ? "GST not applicable" : "incl. GST @ " + inv.gstRate + "%" },
         { k: "Received", v: inr(received), tone: received ? "ok" : undefined,
           sub: received ? "recorded payments on the deal ledger" : "no payment recorded yet" },
-        { k: "Balance", v: inr(balance), tone: balance ? undefined : "ok",
-          sub: balance ? "still owed" : "settled" },
+        { k: "Balance", v: inr(balance),
+          tone: inv.status === "cancelled" ? undefined : balance ? undefined : "ok",
+          sub: inv.status === "cancelled" ? "cancelled — not due"
+            : inv.status === "draft" ? (balance ? "draft — not issued" : "settled")
+              : balance ? "still owed" : "settled" },
         { k: inv.status === "cancelled" ? "Cancelled" : over ? "Overdue by" : "Due",
           v: inv.status === "cancelled" ? fmtDate(inv.cancelledAt)
             : over ? over + " day" + (over === 1 ? "" : "s")
@@ -213,13 +248,15 @@ function overdueDays(inv: InvoiceRow): number {
 function facts(inv: InvoiceRow, go: (h: string) => void): [ReactNode, ReactNode][] {
   const over = overdueDays(inv);
   const rows: ([ReactNode, ReactNode] | null)[] = [
-    ["Deal", <a href={"#/deals/" + inv.dealRef} className="font-mono text-brand-secondary tnum outline-focus-ring focus-visible:outline-2"
-      onClick={(e) => { e.preventDefault(); go("#/deals/" + inv.dealRef); }}>{inv.dealRef}</a>],
+    ["Deal", inv.dealRef
+      ? <a href={"#/deals/" + inv.dealRef} className="font-mono text-brand-secondary tnum outline-focus-ring focus-visible:outline-2"
+          onClick={(e) => { e.preventDefault(); go("#/deals/" + inv.dealRef); }}>{inv.dealRef}</a>
+      : <Pill xs text="Standalone" tone="neutral" />],
     ["Quotation", inv.quotationId
       ? <a href={"#/quotations/" + inv.quotationId} className="font-mono text-brand-secondary tnum outline-focus-ring focus-visible:outline-2"
           onClick={(e) => { e.preventDefault(); go("#/quotations/" + inv.quotationId); }}>
           {inv.quotationNumber || "#" + inv.quotationId}</a>
-      : <Pill xs text="missing" tone="bad" />],
+      : <span className="text-quaternary">None</span>],
     ["Customer", <>{inv.billing.name || "—"} <span className="text-quaternary">{inv.billing.address}</span></>],
     ["Owner", inv.owner ? inv.owner.name : <span className="text-quaternary">—</span>],
     ["Created", fmtDate(inv.createdAt) + (inv.createdBy ? " by " + inv.createdBy.name : "")],

@@ -29,9 +29,10 @@ import { can } from "../auth/session";
 type Cell = { k: string; v: string | number; route?: string; state: "done" | "here" | "locked"; note?: string; why?: string };
 type ChainData = { deal: DealRow | null; invoices: InvoiceRow[]; payments: DealPaymentRow[]; loading: boolean };
 
-function useChain(dealRef: string): ChainData {
-  const [d, setD] = useState<ChainData>({ deal: null, invoices: [], payments: [], loading: true });
+function useChain(dealRef: string | null): ChainData {
+  const [d, setD] = useState<ChainData>({ deal: null, invoices: [], payments: [], loading: !!dealRef });
   useEffect(() => {
+    if (!dealRef) { setD({ deal: null, invoices: [], payments: [], loading: false }); return; }
     let cancelled = false;
     Promise.all([
       AdminOpsService.deal(dealRef)
@@ -57,7 +58,7 @@ function useChain(dealRef: string): ChainData {
 }
 
 export function ChainStrip({ dealRef, here, quotation, lead }: {
-  dealRef: string; here: "deal" | "quotation" | "invoice" | "payment"; quotation?: QuotationRow | null;
+  dealRef: string | null; here: "deal" | "quotation" | "invoice" | "payment"; quotation?: QuotationRow | null;
   /** who this is for, printed before the steps — the one fact the chain is
    *  about that no step in it carries */
   lead?: ReactNode;
@@ -65,13 +66,17 @@ export function ChainStrip({ dealRef, here, quotation, lead }: {
   const { deal, invoices, payments, loading } = useChain(dealRef);
   const cells: Cell[] = [];
 
-  cells.push(
-    loading
-      ? { k: "Deal", v: dealRef, state: "locked" }
-      : deal
-        ? { k: "Deal", v: dealRef, route: "#/deals/" + dealRef, state: "done", note: deal.stageLabel }
-        : { k: "Deal", v: dealRef, state: "locked", why: "This deal is not one you can open — it belongs to another owner." },
-  );
+  if (!dealRef) {
+    cells.push({ k: "Deal", v: "Standalone", state: "done", note: "no linked deal" });
+  } else {
+    cells.push(
+      loading
+        ? { k: "Deal", v: dealRef, state: "locked" }
+        : deal
+          ? { k: "Deal", v: dealRef, route: "#/deals/" + dealRef, state: "done", note: deal.stageLabel }
+          : { k: "Deal", v: dealRef, state: "locked", why: "This deal is not one you can open — it belongs to another owner." },
+    );
+  }
 
   const qStatus = quotation ? quotation.status : "";
   if (!quotation) {

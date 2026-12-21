@@ -43,6 +43,27 @@ export const STATES = [
 
 export const GST_RATES = [0, 5, 12, 18, 28];
 
+export const LEAD_DISCLAIMER_TERM =
+  "Leads, enquiries, or connections associated with any plan are subject to prevailing market demand and platform activity, and do not constitute a guarantee or binding promise of volume, conversion, or business outcome.";
+
+export const DEFAULT_QUOTATION_TERMS = [
+  "1. This quotation is valid until the date stated above.",
+  "2. The subscription term begins on activation, not on the date of this quotation.",
+  "3. GST as applicable is shown above and is charged at the prevailing rate.",
+  "4. Payment is due against the invoice raised for each instalment of the agreed value.",
+  "5. Plan features are as listed and are subject to the Interior bazzar terms of service.",
+  `6. ${LEAD_DISCLAIMER_TERM}`,
+].join("\n");
+
+export const DEFAULT_INVOICE_TERMS = [
+  "1. Payment is due by the date stated above.",
+  "2. This tax invoice records the goods or services described above.",
+  "3. GST is charged at the prevailing rate and is shown separately.",
+  "4. The subscription term billed here is stated in months against the agreed term.",
+  "5. Please quote the invoice number on the transfer.",
+  `6. ${LEAD_DISCLAIMER_TERM}`,
+].join("\n");
+
 /** How a catalogue plan is named ON the quotation: "Business · Signature".
  *  One function, so the picker, the header and the stored line all agree —
  *  the stored name is matched back against the catalogue by this exact
@@ -183,7 +204,10 @@ export type Blocker = { code: string; text: string };
 export function blockersOf(q: QuotationRow): Blocker[] {
   const out: Blocker[] = [];
   const plan = planItemOf(q);
-  if (!plan || !plan.amountPaise) out.push({ code: "quotation_empty", text: "The plan line needs an amount." });
+  const addons = addonsOf(q);
+  if (!q.items.length || (plan && !plan.amountPaise && !addons.some((a) => a.amountPaise > 0)))
+    out.push({ code: "quotation_empty", text: plan ? "The plan line needs an amount." : "Add at least one line item." });
+  if (!q.party?.name?.trim()) out.push({ code: "missing_party", text: "Customer name is required." });
   if (!q.placeOfSupply) out.push({ code: "validation_failed", text: "A place of supply is required." });
   if (!q.validUntil) out.push({ code: "invalid_validity", text: "A validity date is required." });
   else if (daysUntil(q.validUntil) < 0)
@@ -240,7 +264,7 @@ export function filterQuotations(
   if (f.owner) r = r.filter((x) => String(x.owner ? x.owner.id : "") === f.owner);
   if (f.q) {
     const s = f.q.toLowerCase();
-    r = r.filter((x) => ((x.quotationNumber || "draft") + " " + x.dealRef + " " + partyLine(x))
+    r = r.filter((x) => ((x.quotationNumber || "draft") + " " + (x.dealRef || "standalone") + " " + partyLine(x))
       .toLowerCase().includes(s));
   }
   return r;

@@ -1277,7 +1277,7 @@ export function readInvoice(n: string | null | undefined): FinInvoice | null {
   }
   const item = (x.items || [])[0];
   return {
-    invoiceNumber: x.invoiceNumber as string, dealRef: x.dealRef, quotationNumber: x.quotationNumber,
+    invoiceNumber: x.invoiceNumber as string, dealRef: x.dealRef || "", quotationNumber: x.quotationNumber || null,
     status: x.status, paymentStatus: x.paymentDate ? "paid" : "",
     customer: { name: x.billing ? x.billing.name : "", business: null, userId: null },
     description: item ? item.description : "", placeOfSupply: x.placeOfSupply,

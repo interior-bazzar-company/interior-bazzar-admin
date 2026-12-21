@@ -14,13 +14,10 @@ export function addonsOf(inv: InvoiceRow) {
  *  so that one is the server's alone. */
 export function blockersOf(inv: InvoiceRow): string[] {
   const out: string[] = [];
-  const plan = planItemOf(inv);
   if (!inv.items.length) out.push("An invoice needs at least one line.");
-  else if (!plan || !plan.amountPaise) out.push("The plan line needs an amount.");
-  if (!inv.billing.name || !inv.billing.address) out.push("The billing block is incomplete.");
+  if (!inv.billing.name?.trim()) out.push("Customer billing name is required.");
+  if (!inv.placeOfSupply) out.push("Place of supply is required.");
   if (!inv.dueDate) out.push("A due date is required.");
   if (inv.grandTotalPaise <= 0) out.push("The grand total must be greater than zero.");
-  /* No proof or UTR check: Issue no longer records a payment (InvoicesController.Issue),
-     so the server does not ask for them. They belong to Record payment. */
   return out;
 }

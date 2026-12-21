@@ -6,11 +6,11 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { inr, fmtDate } from "../../ui/format";
 import {
   Alert, Button, EmptyState, FilterBar, FilterChips, ListTable, Meter, MoreMenu, PageHeader,
-  Pill, qs, Rail, SearchField, Select, StatStrip, TbTitle,
+  Pill, qs, Rail, SearchField, Select, StatStrip, Tabs, TbTitle,
 } from "../../ui";
 import type { MenuItem, StatCell } from "../../ui";
 import { can, useNav, usePageChrome } from "../../shell/AdminShell";
-import { scopeLabel, scopeOf, scopeOnly, wideScope } from "../../auth/session";
+import { canGeneratePaymentLink, scopeLabel, scopeOf, scopeOnly, wideScope } from "../../auth/session";
 import { useShell } from "../../shell/ShellContext";
 import { ListSkeleton } from "../../ui";
 import { STATUS_LABEL, STATUS_TONE, useInvoicesList } from "./api";
@@ -21,6 +21,8 @@ import InvoiceDetail from "./Detail";
 import InvoiceBuilder from "./Builder";
 import InvoicePreview from "./Preview";
 import PickInvoice from "./PickDeal";
+import PaymentLinksTab from "../Quotations/PaymentLinksTab";
+import PaymentLinkModal from "../Quotations/PaymentLinkModal";
 
 const STATUSES = ["draft", "issued", "cancelled"];
 const NEW_HASH = "#/invoices?new=1";
@@ -49,7 +51,8 @@ export default function Invoices() {
 function InvoicesList() {
   const [sp] = useSearchParams();
   const { go } = useNav();
-  const { toast } = useShell();
+  const { modal, closeLayer, toast } = useShell();
+  const viewTab = sp.get("tab") === "payment-links" ? "payment-links" : "invoices";
 
   const params: Record<string, string> = {};
   sp.forEach((v, k) => { params[k] = v; });
@@ -97,7 +100,7 @@ function InvoicesList() {
     if (p.owner) r = r.filter((x) => String(x.owner ? x.owner.id : "") === p.owner);
     if (p.q) {
       const s = p.q.toLowerCase();
-      r = r.filter((x) => ((x.invoiceNumber || "draft") + " " + x.dealRef + " " +
+      r = r.filter((x) => ((x.invoiceNumber || "draft") + " " + (x.dealRef || "standalone") + " " +
         (x.quotationNumber || "") + " " + (x.billing.name || "")).toLowerCase().includes(s));
     }
     return r;
@@ -214,7 +217,7 @@ function InvoicesList() {
   const exportCsv = () => {
     const out: (string | number)[][] = [["invoice_number", "status", "deal_ref", "quotation_number",
       "customer", "amount_paise", "invoice_date", "due_date", "issued_at", "owner"]];
-    rows.forEach((x) => out.push([x.invoiceNumber || "", x.status, x.dealRef, x.quotationNumber || "",
+    rows.forEach((x) => out.push([x.invoiceNumber || "", x.status, x.dealRef || "Standalone", x.quotationNumber || "",
       x.billing.name || "", x.grandTotalPaise, x.invoiceDate || "", x.dueDate || "",
       x.issuedAt || "", x.owner ? x.owner.name : ""]));
     const csv = out.map((r) => r.map((c) => JSON.stringify(String(c))).join(",")).join("\n");
@@ -232,42 +235,63 @@ function InvoicesList() {
           is the other half of one workflow and must not read as another
           product. */}
       <PageHeader
-        title="Invoices"
+        title="Invoices & Payment Links"
         meta={<>
           <span className="tnum">{all.length.toLocaleString()} {all.length === 1 ? "invoice" : "invoices"}</span>
           {overdue ? <span className="tnum text-error-primary">{overdue} overdue</span> : null}
         </>}
         actions={<>
-          <Button color="secondary" ico="download" data-act="in-export" onClick={exportCsv}>Export</Button>
+          {viewTab === "invoices" ? (
+            <Button color="secondary" ico="download" data-act="in-export" onClick={exportCsv}>Export</Button>
+          ) : null}
+          {viewTab === "invoices" && canGeneratePaymentLink() ? (
+            <Button color="secondary" ico="cash"
+              onClick={() => modal(<PaymentLinkModal onClose={closeLayer} onSuccess={() => go("#/invoices?tab=payment-links")} />, "md")}>
+              New payment link
+            </Button>
+          ) : null}
           {can("invoices", "create")
             ? <Button color="primary" ico="plus" data-act="inv-new" data-go={NEW_HASH} onClick={openPick}>Create invoice</Button>
             : null}
         </>}
       />
 
-      <FilterBar
-        search={<SearchField ph="Search invoice no, deal, quote or customer…" val={p.q} onFilter={onSearch} />}
-        filters={
-          <>
-            <Select key={"status" + p.status} name="status" label="Status" value={p.status} onFilter={onFilter}
-              options={STATUSES.map((s) => ({ v: s, l: STATUS_LABEL[s] + " (" + (byStatus[s] || 0) + yrs + ")", dot: STATUS_TONE[s] || "neutral" }))
-                .concat([{ v: "overdue", l: "Overdue (" + overdue + yrs + ")", dot: "bad" }])} />
-            {head
-              ? <Select key={"owner" + p.owner} name="owner" label="Owner" value={p.owner}
-                  onFilter={onFilter} options={owners} />
-              : null}
-            <Select key={"sort" + p.sort} name="sort" label="Sort" value={p.sort} onFilter={onFilter}
-              options={[{ v: "newest", l: "Newest first" }, { v: "oldest", l: "Oldest first" }]} />
-          </>
-        }
-        chips={chips ? <FilterChips params={params} onUnfilter={onUnfilter} labels={LABELS} /> : null}
+      <Tabs
+        cur={viewTab}
+        onPick={(k) => go("#/invoices" + (k === "payment-links" ? "?tab=payment-links" : ""))}
+        items={[
+          { k: "invoices", label: "Invoices", n: all.length },
+          { k: "payment-links", label: "Payment Links" },
+        ]}
       />
 
-      <StatStrip cells={cells} />
+      {viewTab === "payment-links" ? <PaymentLinksTab /> : (
+        <>
+          <FilterBar
+            search={<SearchField ph="Search invoice no, deal, quote or customer…" val={p.q} onFilter={onSearch} />}
+            filters={
+              <>
+                <Select key={"status" + p.status} name="status" label="Status" value={p.status} onFilter={onFilter}
+                  options={STATUSES.map((s) => ({ v: s, l: STATUS_LABEL[s] + " (" + (byStatus[s] || 0) + yrs + ")", dot: STATUS_TONE[s] || "neutral" }))
+                    .concat([{ v: "overdue", l: "Overdue (" + overdue + yrs + ")", dot: "bad" }])} />
+                {head
+                  ? <Select key={"owner" + p.owner} name="owner" label="Owner" value={p.owner}
+                      onFilter={onFilter} options={owners} />
+                  : null}
+                <Select key={"sort" + p.sort} name="sort" label="Sort" value={p.sort} onFilter={onFilter}
+                  options={[{ v: "newest", l: "Newest first" }, { v: "oldest", l: "Oldest first" }]} />
+              </>
+            }
+            chips={chips ? <FilterChips params={params} onUnfilter={onUnfilter} labels={LABELS} /> : null}
+          />
 
-      {error ? <Alert tone="bad" title="Could not load invoices." action={<Button color="secondary" size="xs" ico="refresh" onClick={() => go("#/invoices" + qs(params))}>Retry</Button>}>{error}</Alert> : null}
+          <StatStrip cells={cells} />
 
-      <InvoicesTable rows={rows} p={p} go={go} onUnfilter={onUnfilter} openPick={openPick} />
+          {error ? <Alert tone="bad" title="Could not load invoices." action={<Button color="secondary" size="xs" ico="refresh" onClick={() => go("#/invoices" + qs(params))}>Retry</Button>}>{error}</Alert> : null}
+
+          <InvoicesTable rows={rows} p={p} go={go} onUnfilter={onUnfilter} openPick={openPick} />
+        </>
+      )}
     </div>
   );
 }
@@ -307,7 +331,7 @@ function InvoicesTable({ rows, p, go, onUnfilter, openPick }: {
           ...(inv.status === "draft" && can("invoices", "edit")
             ? [{ icon: "edit", label: "Edit draft", act: () => go(to + "?mode=edit") }]
             : []),
-          { icon: "deal", label: "Open the deal", act: () => go("#/deals/" + inv.dealRef) },
+          ...(inv.dealRef ? [{ icon: "deal" as const, label: "Open the deal", act: () => go("#/deals/" + inv.dealRef) }] : []),
         ];
         return (
           <tr key={inv.id} className="clickable" data-go={to} onClick={() => go(to)}>
@@ -330,7 +354,7 @@ function InvoicesTable({ rows, p, go, onUnfilter, openPick }: {
                 nearer link under the further one. Plain text, not links --
                 both records are one press away from the invoice itself. */}
             <td className="mono">
-              {inv.dealRef}
+              {inv.dealRef || <span className="font-sans text-quaternary">Standalone</span>}
               <div className="cell-2 font-mono">{inv.quotationNumber || "—"}</div>
             </td>
             <td className="n"><MoneyCell inv={inv} /></td>
