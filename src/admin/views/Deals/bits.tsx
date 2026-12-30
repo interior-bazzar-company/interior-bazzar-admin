@@ -58,15 +58,19 @@ export function ChainDots({ d }: { d: any }) {
   /* No 'cancelled' branch on either: the server reports the LIVE document and
      resolves a withdrawn one to 'none' (see _invoice_ui_status), so a tone for
      it here would be a branch nothing can reach. */
+  const qLabel = q === "none" ? (isSettled ? "—" : "No quotation yet") : "Quotation " + q;
+  const iLabel = i === "none" ? (q === "accepted" ? "Ready to invoice" : isSettled ? "—" : "Needs accepted quotation") : "Invoice " + i;
+  const pLabel = paid ? "Payment received" : "No payment yet";
   return (
-    <span className="inline-flex items-center gap-1" role="group" aria-label="Quotation, invoice and payment">
-      <Square letter="Q" tone={q === "none" ? "none" : q === "accepted" ? "ok" : q === "rejected" ? "bad" : "warn"} what={q === "none" ? (isSettled ? "—" : "No quotation yet") : "Quotation " + q} />
-      <Square
-        letter="I"
-        tone={i === "none" ? "none" : i === "paid" ? "ok" : "warn"}
-        what={i === "none" ? (q === "accepted" ? "Ready to invoice" : isSettled ? "—" : "Locked — needs an accepted quotation") : "Invoice " + i}
-      />
-      <Square letter="₹" tone={paid ? "ok" : "none"} what={paid ? "Payment received" : "No payment yet"} />
+    <span
+      className="inline-flex items-center gap-1"
+      role="group"
+      aria-label={`Billing chain: ${qLabel}, ${iLabel}, ${pLabel}`}
+      title={`Q: ${qLabel} · I: ${iLabel} · ₹: ${pLabel}`}
+    >
+      <Square letter="Q" tone={q === "none" ? "none" : q === "accepted" ? "ok" : q === "rejected" ? "bad" : "warn"} what={qLabel} />
+      <Square letter="I" tone={i === "none" ? "none" : i === "paid" ? "ok" : "warn"} what={iLabel} />
+      <Square letter="₹" tone={paid ? "ok" : "none"} what={pLabel} />
     </span>
   );
 }

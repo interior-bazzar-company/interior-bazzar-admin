@@ -139,8 +139,8 @@ export function PrioMenu({ dl, onPick, size }: { dl: any; onPick: (to: number) =
    way to reach the same control is a second place it can go stale. Set deal
    value, Reassign and Close deal have no other home, which is why they are
    still here. Destructive last, behind the separator the shared menu draws. */
-export function MoreMenu({ dl, onValue, onReassign, onClose }: {
-  dl: any; onValue: () => void; onReassign: () => void; onClose: () => void;
+export function MoreMenu({ dl, onEdit, onValue, onReassign, onClose }: {
+  dl: any; onEdit?: () => void; onValue: () => void; onReassign: () => void; onClose: () => void;
 }) {
   return (
     <Dropdown.Root>
@@ -148,9 +148,7 @@ export function MoreMenu({ dl, onValue, onReassign, onClose }: {
       <Dropdown.Popover placement="bottom end" className="w-64">
         <Dropdown.Menu aria-label="Deal actions">
           <Dropdown.Section>
-            {/* Offered whether or not a value is already set — it is the only
-                way to correct one, now that no accepted quotation can write it
-                for you. */}
+            {onEdit ? <Dropdown.Item id="edit" label="Edit deal" onAction={onEdit} /> : null}
             <Dropdown.Item id="value" icon={undefined} label={dl.deal_value ? "Change deal value" : "Set deal value"} addon="₹" onAction={onValue} />
             {head() ? <Dropdown.Item id="reassign" label="Reassign" addon="owner" onAction={onReassign} /> : null}
           </Dropdown.Section>

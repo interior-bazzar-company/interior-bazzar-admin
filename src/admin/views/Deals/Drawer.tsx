@@ -12,20 +12,20 @@
    fourteen demo deals and nothing for a real one. They come back reading from
    the models when the models exist.
    ============================================================================= */
-import { useEffect } from "react";
-import type { ReactNode } from "react";
+import { useEffect, useState } from "react";
 import {
-  Alert, Avatar, Button, DrawerShell, Eyebrow, Input, KvList, MoreMenu, Notice, PaneLoading,
-  Pill, SectionHead, Timeline
+  Alert, Avatar, Button, DrawerShell, Eyebrow, Input, MoreMenu, Notice, PaneLoading,
+  Pill, Tabs, Timeline
 } from "../../ui";
 import { go } from "../../ui/nav";
 import { useShell } from "../../shell/ShellContext";
 import {
-  D, STAGE, daysFrom, head, inr, listHash, place, relativeDate, useDealApi,
+  D, STAGE, daysFrom, head, listHash, relativeDate, useDealApi, useDealDocs,
   useEngineTick, val
 } from "./useDeals";
 import type { Params } from "./useDeals";
-import { ContactNumber, Fig, Rich, StagePipeline, TagChips, orDash } from "./bits";
+import { Rich, TagChips } from "./bits";
+import { DealBillingPanel, DealOnboardingPanel, DealOverviewPanel } from "./DealPanels";
 import { useActs } from "./Modals";
 import { PrioMenu, StageMenu } from "./menus";
 
@@ -34,9 +34,9 @@ export function DealDrawer({ dealRef, p }: { dealRef: string; p: Params }) {
   const shell = useShell();
   const acts = useActs(p);
   const api = useDealApi(dealRef);
+  const docs = useDealDocs(dealRef);
+  const [tab, setTab] = useState<"overview" | "billing" | "onboarding" | "timeline">("overview");
 
-  /* Scoping is server-enforced (a 403 IS "out of scope") rather than
-     re-checked client-side against a store that knows only its own seed. */
   useEffect(() => {
     if (api.loading) return;
     if (api.notFound) {
@@ -52,11 +52,6 @@ export function DealDrawer({ dealRef, p }: { dealRef: string; p: Params }) {
   const back = listHash(p);
   const close = () => { shell.closeLayer(); go(back); };
 
-  /* Only when there is nothing to show. A REFRESH — every write re-fetches
-     this deal — keeps what is on screen and swaps it when the response lands,
-     so adding a remark does not blank the drawer you are reading. `stale`
-     covers the other half: if the ref changed, the deal in hand belongs to a
-     different record and must not be rendered under the new one's name. */
   if (api.forbidden || api.notFound) return null;
   if (!api.deal || api.stale) {
     return (
@@ -67,6 +62,7 @@ export function DealDrawer({ dealRef, p }: { dealRef: string; p: Params }) {
   }
   const dl = api.deal;
   const over = dl.next_action && daysFrom(dl.next_action.date) < 0 && dl.stage < STAGE.WON;
+  const docCount = docs.invoices.length + (docs.quotations.length ? 1 : 0);
 
   return (
     <DrawerShell
@@ -76,32 +72,16 @@ export function DealDrawer({ dealRef, p }: { dealRef: string; p: Params }) {
       onClose={close}
       actions={<ActionBar dl={dl} p={p} />}
     >
-      <div className="flex flex-col gap-6">
-        {/* WHERE IT IS, AND WHO IS CHASING IT. The same two controls the chat
-            header carries — the same components, so the drawer and the
-            workspace can never offer different stages or different tones. */}
-        <section className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <StageMenu dl={dl} size="xs" onPick={(to) => {
-              if (to === STAGE.LOST || to === STAGE.WON) acts.closeDeal(dl.deal_id);
-              else acts.stageRemark(dl.deal_id, to, dl.stage);
-            }} />
-            <PrioMenu dl={dl} size="xs" onPick={(v) => acts.priority(dl.deal_id, v)} />
-            {dl.is_stalled ? <Pill dot tone="warn" text="Stalled" /> : null}
-            {dl.interested_in ? <Pill tone="brand" text={dl.interested_in} /> : null}
-          </div>
-          <StagePipeline stage={dl.stage} closeReason={dl.close_reason} />
-        </section>
-
-        {/* The same three money figures the chat pane's context column shows,
-            from the same server-computed fields — a deal must not read as
-            settled here and owing there. All three are sums of real rows. */}
-        <section className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <Fig k="Deal value" v={dl.deal_value ? inr(dl.deal_value) : "not quoted"} />
-          <Fig k="Collected" v={inr(dl.revenue_collected || 0)} />
-          <Fig k="Outstanding" v={inr(dl.outstanding || 0)} />
-          <Fig k="Stage age" v={Math.abs(daysFrom(dl.stage_since)) + "d"} />
-        </section>
+      <div className="flex flex-col gap-5">
+        <div className="flex flex-wrap items-center gap-2">
+          <StageMenu dl={dl} size="xs" onPick={(to) => {
+            if (to === STAGE.LOST || to === STAGE.WON) acts.closeDeal(dl.deal_id);
+            else acts.stageRemark(dl.deal_id, to, dl.stage);
+          }} />
+          <PrioMenu dl={dl} size="xs" onPick={(v) => acts.priority(dl.deal_id, v)} />
+          {dl.is_stalled ? <Pill dot tone="bad" text="Stalled" /> : null}
+          {dl.tags && dl.tags.length ? <TagChips max={3} tags={dl.tags} /> : null}
+        </div>
 
         {dl.next_action
           ? <Alert tone={over ? "bad" : "info"} ico={over ? "alert" : "clock"}
@@ -114,60 +94,34 @@ export function DealDrawer({ dealRef, p }: { dealRef: string; p: Params }) {
             </Alert>
           : null}
 
-        <section>
-          <SectionHead title="Deal facts" />
-          <KvList pairs={([
-            ["Owner", <>{dl.owner_id || "—"}{dl.co_owner_id
-              ? <span className="block text-xs text-tertiary">co-owner: {dl.co_owner_id}</span> : null}</>],
-            ["Business", orDash(dl.business_name)],
-            ["Phone", <ContactNumber phone={dl.phone} name={dl.customer_name} />],
-            ["Email", dl.email
-              ? <a className="rounded text-brand-secondary outline-focus-ring hover:underline focus-visible:outline-2" href={"mailto:" + dl.email}>{dl.email}</a>
-              : null],
-            ["Location", place(dl)],
-            ["Interested in", orDash(dl.interested_in)],
-            dl.enquiry_id ? ["Enquiry", <span className="font-mono tnum">{dl.enquiry_id}</span>] : null,
-            ["Created", D.fmtDate(dl.created_at)],
-            /* Always present, null value where there is no figure — KvList
-               draws the faint em-dash rather than dropping the line. */
-            ["Expected close", dl.expected_close_date ? D.fmtDate(dl.expected_close_date) : null],
-            ["Lists", dl.tags && dl.tags.length ? <TagChips tags={dl.tags} /> : null],
-            ["Last remark", <>{dl.last_remark_at ? D.fmtDate(dl.last_remark_at) : <span className="text-quaternary">none</span>}
-              {dl.is_stalled ? <> <Pill xs tone="warn" text="stalled" /></> : null}</>],
-            dl.close_reason ? ["Close reason", dl.close_reason] : null,
-          ].filter(Boolean)) as [ReactNode, ReactNode][]} />
-        </section>
+        <Tabs
+          cur={tab}
+          onPick={(k) => setTab(k as typeof tab)}
+          items={[
+            { k: "overview", label: "Overview" },
+            { k: "billing", label: "Billing", n: docCount || undefined, quiet: true },
+            { k: "onboarding", label: "Onboarding" },
+            { k: "timeline", label: "Timeline", n: api.timeline.length || undefined, quiet: true },
+          ]}
+        />
 
-        <section>
-          <SectionHead title="Timeline" desc="Stage moves and remarks, newest first" />
-          <TimelineTab dl={dl} ev={api.timeline} p={p} />
-        </section>
+        {tab === "overview" ? <DealOverviewPanel dl={dl} docs={docs} />
+          : tab === "billing" ? <DealBillingPanel dl={dl} docs={docs} />
+          : tab === "onboarding" ? <DealOnboardingPanel dl={dl} p={p} />
+          : <TimelineTab dl={dl} ev={api.timeline} p={p} />}
       </div>
     </DrawerShell>
   );
 }
 
-/* Locked actions are ABSENT, not greyed. One primary — a remark is by a long
-   way the most repeated thing anybody does to a deal — one secondary, and the
-   rest behind the menu with the destructive one last and apart. Stage and
-   priority are not here: they are controls at the top of the record, where you
-   can read the value you are about to change. */
+/* Single home per action: Stage/Priority sit in the header above; Intake &
+   Seller account sit in the Onboarding tab. No duplicate Change stage here. */
 function ActionBar({ dl, p }: { dl: any; p: Params }) {
   const acts = useActs(p);
   const ref = dl.deal_id;
-  const hasIntake = Boolean(dl.has_intake);
-  const hasFunnel = Boolean(dl.has_funnel || (dl.submission && !hasIntake));
   const items = [
     { icon: "rupee", label: dl.deal_value ? "Change deal value" : "Set deal value", act: () => acts.value(ref) },
-    { icon: "route", label: "Change stage", act: () => acts.stage(ref, dl.stage) },
     { icon: "tag", label: "Lists", act: () => acts.tags(ref) },
-    ...(hasIntake
-      ? [{ icon: "quote", label: "View intake response", act: () => acts.response(ref) },
-         { icon: "link", label: "Re-link intake form", act: () => acts.linkIntake(ref) }]
-      : [{ icon: "copy", label: "Copy prefilled form link", act: () => acts.copyFormLink(dl) },
-         { icon: "link", label: "Search & link intake form", act: () => acts.linkIntake(ref) }]),
-    ...(hasFunnel ? [{ icon: "quote", label: "View lead funnel answers", act: () => acts.response(ref) }] : []),
-    ...(dl.stage === STAGE.WON && !dl.customer ? [{ icon: "shield", label: "Create business account", act: () => acts.createBusiness(ref) }] : []),
     ...(head() ? [{ icon: "recon", label: "Reassign", act: () => acts.reassign(ref) }] : []),
     ...(head() ? [{ icon: "x", label: "Close deal", act: () => acts.closeDeal(ref), tone: "bad" }] : []),
   ];

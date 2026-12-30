@@ -8,16 +8,15 @@
    are the filters, so the number that tells you where the pipeline is stuck is
    also the thing you press to go and look at it.
    ============================================================================= */
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   Alert, Button, EmptyState, FilterBar, FilterChips, ListSkeleton, ListTable,
-  MoreMenu, Notice, PageHeader, Pagination, Pill, Rail, SearchField, Select, StatStrip, qs
+  MoreMenu, PageHeader, Pagination, Pill, Rail, SearchField, Segmented, Select, qs
 } from "../../ui";
-import type { StatCell } from "../../ui";
 import { go } from "../../ui/nav";
 import { can } from "../../shell/AdminShell";
 import {
-  ALL_STAGES, D, STAGE, STRIP_STAGES, daysFrom, dealHash, dealScope, widerThanOwn, hasFilters, head, inr,
+  ALL_STAGES, D, STAGE, daysFrom, dealHash, dealScope, widerThanOwn, hasFilters, head, inr,
   localSort, merge, omit, place, useDealCounts, useFilters
 } from "./useDeals";
 import type { Counts, DealsApiState, Params } from "./useDeals";
@@ -43,95 +42,178 @@ const PAGE_SIZE = 50;
    does nothing on click is worse than one that never invited the press, so the
    two read-outs render as plain cells and are visibly quieter. */
 export function AttnStrip({ p, m }: { p: Params; m: Counts }) {
-  /* Toggling: pressing the stage you are already on clears it back to Total,
-     so the strip never becomes a trap you have to leave via the chip row. */
-  const stageRoute = (s: number) =>
-    "#/deals" + qs(merge(omit(p, ["page"]), { stage: String(p.stage) === String(s) ? "" : s }));
+  const openCount = Math.max(0, (m.total || 0) - (m.byStage[STAGE.WON] || 0) - (m.byStage[STAGE.LOST] || 0));
+  const wonCount = m.byStage[STAGE.WON] || 0;
+  const lostCount = m.byStage[STAGE.LOST] || 0;
+  const instCount = m.byStage[STAGE.INSTALLMENT] || 0;
+  const pipe = p.pipe || (p.stage ? "custom" : "all");
 
-  const cells: (StatCell | "sep")[] = [
-    { k: "total", v: m.total,
-      to: "#/deals" + qs(omit(p, ["stage", "stalled", "next", "priority", "page", "pipe"])),
-      on: !p.stage && !p.stalled && !p.next && !p.priority && (!p.pipe || p.pipe === "all") },
-    "sep",
-    ...STRIP_STAGES.map((s) => ({
-      k: D.STAGES[s].label.toLowerCase(), v: m.byStage[s] || 0,
-      to: stageRoute(s), on: String(p.stage) === String(s),
-      dot: D.STAGES[s].tone || "neutral"
-    })),
-    "sep",
-    { k: "stalled", v: m.stalled || 0,
-      to: "#/deals" + qs(merge(omit(p, ["page"]), { stalled: p.stalled === "1" ? "" : "1" })),
-      on: p.stalled === "1", dot: m.stalled ? "bad" : "neutral", tone: m.stalled ? "bad" : "" },
-    "sep",
-    { k: "installments outstanding", v: inr(m.outstanding, { compact: true }), tone: "warn",
-      title: "Unpaid balance on active Installment and Won deals in this pipeline (excludes self-serve subscriptions in Finance)" },
-    "sep",
-    { k: "deal invoices collected", v: inr(m.collected, { compact: true }), tone: "ok",
-      title: "Net payments recorded on deal invoices in this pipeline (Finance shows all subscription collections)" },
-  ];
-  return <StatStrip cells={cells} />;
+  const cell = (k: string, v: string | number, opts?: { to?: string; on?: boolean; tone?: string; title?: string }) => {
+    const cls = "flex min-w-0 flex-col gap-0.5 rounded-lg px-2.5 py-1.5 text-left outline-focus-ring transition duration-100 " +
+      (opts?.to ? "cursor-pointer hover:bg-primary_hover focus-visible:outline-2 " : "") +
+      (opts?.on ? "bg-brand-primary ring-1 ring-brand ring-inset" : "");
+    const inner = (
+      <>
+        <span className="label-mono whitespace-nowrap">{k}</span>
+        <span className={"font-mono text-md font-semibold tnum " + (opts?.tone || "text-primary")}>{v}</span>
+      </>
+    );
+    return opts?.to
+      ? <button key={k} type="button" title={opts.title} aria-pressed={opts.on} className={cls} onClick={() => go(opts.to!)}>{inner}</button>
+      : <div key={k} title={opts?.title} className={cls}>{inner}</div>;
+  };
+
+  return (
+    <div className="flex flex-col gap-2.5">
+      <div className="flex flex-wrap items-stretch gap-3">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-2 rounded-xl bg-primary px-3 py-2 ring-1 ring-secondary">
+          {cell("Total", m.total, {
+            to: "#/deals" + qs(omit(p, ["stage", "stalled", "next", "priority", "page", "pipe"])),
+            on: !p.stage && !p.stalled && !p.next && !p.priority && (!p.pipe || p.pipe === "all"),
+          })}
+          {cell("Open", openCount, {
+            to: "#/deals" + qs(merge(omit(p, ["stage", "page"]), { pipe: "open" })),
+            on: pipe === "open",
+          })}
+          {cell("Installment", instCount, {
+            to: "#/deals" + qs(merge(omit(p, ["page"]), { stage: String(p.stage) === String(STAGE.INSTALLMENT) ? "" : STAGE.INSTALLMENT })),
+            on: String(p.stage) === String(STAGE.INSTALLMENT),
+          })}
+          {cell("Stalled", m.stalled || 0, {
+            to: "#/deals" + qs(merge(omit(p, ["page"]), { stalled: p.stalled === "1" ? "" : "1" })),
+            on: p.stalled === "1",
+            tone: m.stalled ? "text-error-primary" : "text-primary",
+          })}
+          {cell("Won", wonCount, {
+            to: "#/deals" + qs(merge(omit(p, ["stage", "page"]), { pipe: "won" })),
+            on: pipe === "won",
+            tone: "text-success-primary",
+          })}
+          {cell("Lost", lostCount, {
+            to: "#/deals" + qs(merge(omit(p, ["stage", "page"]), { pipe: "lost" })),
+            on: pipe === "lost",
+            tone: "text-tertiary",
+          })}
+        </div>
+        <div className="flex flex-wrap items-center gap-3 rounded-xl bg-primary px-3 py-2 ring-1 ring-secondary">
+          {cell("Outstanding", inr(m.outstanding, { compact: true }), {
+            tone: "text-warning-primary",
+            title: "Unpaid balance on active Installment and Won deals in this pipeline",
+          })}
+          {cell("Collected", inr(m.collected, { compact: true }), {
+            tone: "text-success-primary",
+            title: "Net payments recorded on deal invoices in this pipeline",
+          })}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Segmented
+          sm
+          label="Deal scope"
+          value={pipe === "custom" ? "" : pipe}
+          onPick={(v) => go("#/deals" + qs(merge(omit(p, ["stage", "page"]), { pipe: v || "all" })))}
+          options={[
+            { v: "all", l: "All deals" },
+            { v: "open", l: "Open pipeline" },
+            { v: "won", l: "Won" },
+            { v: "lost", l: "Lost" },
+          ]}
+        />
+        <span className="text-xs text-tertiary">
+          Chain: <b className="font-mono text-secondary">Q</b> Quote · <b className="font-mono text-secondary">I</b> Invoice · <b className="font-mono text-secondary">₹</b> Paid
+        </span>
+      </div>
+    </div>
+  );
 }
 
 /* ======================================================= THE TOPBAR ========
-   The same scope, sized for the breadcrumb slot. Chat's body is three panes
-   wide with nothing left over, so its counts go beside the title — same cells,
-   same order, same filtering, and the routes keep `view` so pressing one
-   narrows the chat list rather than throwing you back to the table.
-
-   Figures in mono, names as the tracked micro-label: the run-on
-   "0total0new0followup" the old row produced was three numbers and three words
-   with nothing between them. */
+   Compact pipeline summary chip for Chat view (replaces the cramped 7-counter
+   row). Clicking opens a concise stage breakdown where each stage filters. */
 export function TbStats({ p }: { p: Params }) {
-  /* Reads the counts itself rather than taking them as a prop: the topbar
-     chrome is captured once per route change, so a prop would freeze at
-     whatever the numbers were before the fetch landed. */
   const m = useDealCounts();
-
-  /* One cell: the figure in mono over nothing, its name as the tracked
-     micro-label beside it. `whitespace-nowrap` on the name is load-bearing —
-     "Slot Booked" wrapped to two lines and took the whole row's baseline with
-     it, which is exactly the run-on this replaced. */
-  const figure = (v: string | number, k: string, tone?: string) => (
-    <>
-      <span className={"font-mono text-sm font-semibold tnum " + (tone || "text-primary")}>{v}</span>
-      <span className="label-mono whitespace-nowrap">{k}</span>
-    </>
-  );
-  const cell = (k: string, v: number, route: string, on: boolean) => (
-    <button
-      key={k}
-      type="button"
-      data-go={route}
-      aria-pressed={on}
-      className={
-        "flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-0.5 outline-focus-ring transition duration-100 hover:bg-primary_hover focus-visible:outline-2 focus-visible:outline-offset-1 " +
-        (on ? "bg-brand-primary ring-1 ring-brand ring-inset" : "")
-      }
-      onClick={() => go(route)}
-    >
-      {figure(v, k)}
-    </button>
-  );
-  const rule = <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border-secondary" />;
+  const [open, setOpen] = useState(false);
+  const openCount = Math.max(0, (m.total || 0) - (m.byStage[STAGE.WON] || 0) - (m.byStage[STAGE.LOST] || 0));
+  const wonCount = m.byStage[STAGE.WON] || 0;
 
   return (
-    <span className="hidden min-w-0 items-center gap-1 overflow-x-auto xl:flex scrollbar-hide" role="group" aria-label="Pipeline summary">
-      {rule}
-      {cell("total", m.total,
-        "#/deals" + qs(omit(p, ["stage", "stalled", "next", "priority", "page"])),
-        !p.stage && !p.stalled && !p.next && !p.priority)}
-      {STRIP_STAGES.map((s) => cell(D.STAGES[s].label.toLowerCase(), m.byStage[s] || 0,
-        "#/deals" + qs(merge(omit(p, ["page"]), { stage: String(p.stage) === String(s) ? "" : s })),
-        String(p.stage) === String(s)))}
-      {/* The same two figures the table strip ends on, in the same order —
-          read-outs, not buttons: there is nothing for them to filter to. They
-          need a wider window than the funnel does, so they arrive a breakpoint
-          later rather than squeezing the seven cells beside them. */}
-      <span className="hidden items-center gap-1 2xl:flex">
-        {rule}
-        <span className="flex shrink-0 items-center gap-1.5 px-1.5 py-0.5" title="Unpaid balance on active Installment and Won deals">{figure(inr(m.outstanding, { compact: true }), "installments outstanding", "text-warning-primary")}</span>
-        <span className="flex shrink-0 items-center gap-1.5 px-1.5 py-0.5" title="Net payments recorded on deal invoices">{figure(inr(m.collected, { compact: true }), "deal invoices collected", "text-success-primary")}</span>
+    <span className="relative hidden min-w-0 items-center gap-2 xl:flex" role="group" aria-label="Pipeline summary">
+      <span aria-hidden="true" className="h-4 w-px shrink-0 bg-border-secondary" />
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-haspopup="true"
+        onClick={() => setOpen((o) => !o)}
+        className="flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-secondary px-2.5 py-1 text-xs font-medium text-secondary ring-1 ring-secondary outline-focus-ring transition duration-100 hover:ring-primary focus-visible:outline-2"
+      >
+        <span>Pipeline</span>
+        <strong className="font-mono text-primary tnum">{openCount} open</strong>
+        <span className="text-quaternary">·</span>
+        <strong className="font-mono text-success-primary tnum">{wonCount} won</strong>
+        {m.stalled ? (
+          <>
+            <span className="text-quaternary">·</span>
+            <span className="inline-flex items-center gap-1 text-error-primary">
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-error-solid" />
+              <strong className="font-mono tnum">{m.stalled}</strong> stalled
+            </span>
+          </>
+        ) : null}
+        <span aria-hidden="true" className="text-quaternary">▾</span>
+      </button>
+      <span
+        className="hidden shrink-0 items-center gap-1.5 rounded-full bg-primary px-2.5 py-1 text-xs ring-1 ring-secondary 2xl:inline-flex"
+        title="Net payments recorded on deal invoices"
+      >
+        <span className="text-tertiary">Collected</span>
+        <strong className="font-mono text-success-primary tnum">{inr(m.collected, { compact: true })}</strong>
       </span>
+      {open ? (
+        <div
+          className="absolute top-full left-4 z-50 mt-2 w-72 rounded-xl bg-primary p-3 shadow-lg ring-1 ring-secondary"
+          role="dialog"
+          aria-label="Stage breakdown"
+        >
+          <div className="mb-2 flex items-center justify-between">
+            <span className="label-mono">Stage breakdown</span>
+            <button type="button" className="cursor-pointer text-xs text-tertiary hover:text-primary" onClick={() => setOpen(false)}>Close</button>
+          </div>
+          <div className="flex flex-col gap-1">
+            {ALL_STAGES.map((s) => {
+              const on = String(p.stage) === String(s);
+              return (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => {
+                    setOpen(false);
+                    go("#/deals" + qs(merge(omit(p, ["page"]), { stage: on ? "" : s })));
+                  }}
+                  className={"flex cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-xs outline-focus-ring transition hover:bg-primary_hover focus-visible:outline-2 " + (on ? "bg-brand-primary font-semibold text-brand-secondary" : "text-secondary")}
+                >
+                  <span>{D.STAGES[s].label}</span>
+                  <span className="font-mono font-semibold text-primary tnum">{m.byStage[s] || 0}</span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                go("#/deals" + qs(merge(omit(p, ["page"]), { stalled: p.stalled === "1" ? "" : "1" })));
+              }}
+              className={"mt-1 flex cursor-pointer items-center justify-between rounded-lg border-t border-secondary px-2.5 pt-2 pb-1.5 text-xs outline-focus-ring hover:bg-primary_hover focus-visible:outline-2 " + (p.stalled === "1" ? "font-semibold text-error-primary" : "text-error-primary")}
+            >
+              <span>Stalled</span>
+              <span className="font-mono font-semibold tnum">{m.stalled || 0}</span>
+            </button>
+          </div>
+          <div className="mt-2 flex items-center justify-between border-t border-secondary pt-2 text-xs text-tertiary">
+            <span>Outstanding</span>
+            <strong className="font-mono text-warning-primary tnum">{inr(m.outstanding, { compact: true })}</strong>
+          </div>
+        </div>
+      ) : null}
     </span>
   );
 }
@@ -178,6 +260,8 @@ export function DealsList({ id, p, api }: {
   const { onFilter, onSearch, onUnfilter } = useFilters(fp, id);
   const view = p.view === "board" ? "board" : "table";
   const canCreate = can("deals", "create");
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreCount = (p.priority ? 1 : 0) + (p.tag ? 1 : 0) + (p.sort ? 1 : 0);
 
   const pipe = p.pipe || (p.stage ? "custom" : "all");
   const scopedList = useMemo(() => {
@@ -245,36 +329,6 @@ export function DealsList({ id, p, api }: {
         }
         actions={
           <>
-            <div className="flex items-center gap-1 rounded-lg bg-secondary p-1">
-              <Button
-                color={pipe === "all" ? "primary" : "secondary"}
-                size="xs"
-                onClick={() => go("#/deals" + qs(merge(omit(p, ["stage", "page"]), { pipe: "all" })))}
-              >
-                All
-              </Button>
-              <Button
-                color={pipe === "open" ? "primary" : "secondary"}
-                size="xs"
-                onClick={() => go("#/deals" + qs(merge(omit(p, ["stage", "page"]), { pipe: "open" })))}
-              >
-                Open Pipeline
-              </Button>
-              <Button
-                color={pipe === "won" ? "primary" : "secondary"}
-                size="xs"
-                onClick={() => go("#/deals" + qs(merge(omit(p, ["stage", "page"]), { pipe: "won" })))}
-              >
-                Won
-              </Button>
-              <Button
-                color={pipe === "lost" ? "primary" : "secondary"}
-                size="xs"
-                onClick={() => go("#/deals" + qs(merge(omit(p, ["stage", "page"]), { pipe: "lost" })))}
-              >
-                Lost
-              </Button>
-            </div>
             <MoreMenu label="Actions" items={menu} />
             {canCreate
               ? <Button color="primary" ico="plus" data-act="dl-create" onClick={() => acts.create()}>New deal</Button>
@@ -288,42 +342,39 @@ export function DealsList({ id, p, api }: {
         filters={
           <>
             <Select name="stage" label="Stage" value={p.stage} onFilter={onFilter} options={stageOptions(api.stages)} />
-            {/* OFFERED TO ANYONE WHOSE SCOPE IS WIDER THAN THEMSELVES, which
-                was full access only and is now whatever the role grants: on an
-                `own` list this picker collapses to one name and filters
-                nothing, and on a team list it is the control the handover
-                needs. Absent, not greyed, like every other locked control
-                here.
-                Options come from `api.owners` — the roster for this scope, not
-                the owners that happen to be on the loaded page, or a manager
-                could not filter to somebody whose deals are all on page two. */}
             {widerThanOwn()
               ? <Select name="owner" label="Owner" value={p.owner} onFilter={onFilter} options={api.owners.map((o) => ({ v: String(o.id), l: o.name }))} />
               : null}
-            <Select name="priority" label="Priority" value={p.priority} onFilter={onFilter} options={priorityOptions(api.priorities)} />
-            <Select name="tag" label="List" value={p.tag} onFilter={onFilter} options={api.tags.map((t) => ({ v: t.slug, l: t.label, dot: t.tone || "neutral" }))} />
-            <Select name="sort" label="Sort" value={p.sort} onFilter={onFilter} allLabel="Sort: newest first"
-              options={[{ v: "age", l: "Stage age" }, { v: "close", l: "Expected close" },
-                { v: "value", l: "Deal value" }, { v: "act", l: "Last activity" }]} />
+            <Button
+              color={moreCount ? "primary" : "secondary"}
+              size="sm"
+              aria-expanded={moreOpen}
+              onClick={() => setMoreOpen((o) => !o)}
+            >
+              More filters{moreCount ? ` (${moreCount})` : ""} ▾
+            </Button>
           </>
         }
         right={
-          /* Managing lists belongs next to filtering by them, not in a list of
-             ways to look at deals. Named rather than icon-only: it leaves the
-             page, and a bare glyph on the end of a filter row reads as one more
-             filter. */
           <Button color="secondary" ico="tag" data-act="dl-tags" onClick={() => go(tagsHash)}>Lists</Button>
         }
         chips={
-          /* `values` maps the owner id back to the person. The chip printed
-             the raw param, so filtering by Nikhil read "Owner 40" — an
-             internal id on the one control whose whole job is naming people. */
           <FilterChips params={omit(p, ["view", "page", "pipe"])} onUnfilter={onUnfilter}
             values={{ owner: Object.fromEntries(api.owners.map((o) => [String(o.id), o.name])) }}
             labels={{ q: "Search", stage: "Stage", owner: "Owner", priority: "Priority",
               next: "Next action", stalled: "Stalled", sort: "Sort", tag: "List" }} />
         }
       />
+      {moreOpen ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-primary px-3 py-2.5 ring-1 ring-secondary">
+          <Select name="priority" label="Priority" value={p.priority} onFilter={onFilter} options={priorityOptions(api.priorities)} />
+          <Select name="tag" label="List" value={p.tag} onFilter={onFilter} options={api.tags.map((t) => ({ v: t.slug, l: t.label, dot: t.tone || "neutral" }))} />
+          <Select name="sort" label="Sort" value={p.sort} onFilter={onFilter} allLabel="Sort: newest first"
+            options={[{ v: "age", l: "Stage age" }, { v: "close", l: "Expected close" },
+              { v: "value", l: "Deal value" }, { v: "act", l: "Last activity" }]} />
+          <Button color="link-gray" size="xs" className="ml-auto" onClick={() => setMoreOpen(false)}>Done</Button>
+        </div>
+      ) : null}
 
       <AttnStrip p={p} m={api.counts} />
 
@@ -387,17 +438,16 @@ function DealsTable({ list, sel, p, onCreate, onClearFilters, acts }: {
        row-actions column walks off the right edge. Fixed layout makes the
        declared widths real, so every cell truncates inside its own column and
        the table stays the width the page has. */
-    <ListTable min="66rem" cls="table-fixed" head={
+    <ListTable min="60rem" cls="table-fixed" head={
       <tr>
         <th className="rail" />
-        <th className="w-64">Deal</th>
+        <th className="w-72">Deal</th>
         <th className="w-32">Stage</th>
         <th className="w-24">Chain</th>
-        <th className="n w-28">Deal value</th>
-        <th className="n w-28">Collected</th>
-        <th className="w-36">Owner</th>
-        <th className="w-40">Next action</th>
-        <th className="acts w-28"><span className="sr-only">Actions</span></th>
+        <th className="n w-36">Value / Collected</th>
+        <th className="w-40">Owner</th>
+        <th className="w-36">Next action</th>
+        <th className="acts w-24"><span className="sr-only">Actions</span></th>
       </tr>
     }>
       {list.map((d: any) => {
@@ -408,18 +458,17 @@ function DealsTable({ list, sel, p, onCreate, onClearFilters, acts }: {
             data-go={to} onClick={() => go(to)}>
             <Rail tone={railTone(d)} title={railWhy(d)} />
             <td className="cell-1">
-              {/* THE PERSON, WHAT IS WRONG WITH THEM, AND WHAT THEY ARE ON —
-                  one line. The lists ride here rather than under the facts: a
-                  third row per deal doubled the height of the table for a chip
-                  that is two words long. */}
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="truncate">{d.customer_name}</span>
+                <a
+                  href={to}
+                  className="truncate rounded text-primary outline-focus-ring hover:underline focus-visible:outline-2"
+                  onClick={(e) => { e.preventDefault(); e.stopPropagation(); go(to); }}
+                >
+                  {d.customer_name}
+                </a>
                 {d.is_stalled ? <Pill xs tone="bad" dot text="Stalled" /> : null}
                 {d.tags && d.tags.length ? <TagChips max={2} tags={d.tags} /> : null}
               </div>
-              {/* The reference and the facts that identify it, on ONE truncated
-                  line — the office says "the KitchenCraft one", so the business
-                  comes before the geography. */}
               <div className="cell-2 truncate">
                 <span className="font-mono tnum">{d.deal_id}</span>
                 {d.business_name ? " · " + d.business_name : ""}
@@ -432,13 +481,15 @@ function DealsTable({ list, sel, p, onCreate, onClearFilters, acts }: {
               <div className="cell-2 tnum">{Math.abs(daysFrom(d.stage_since))}d in stage</div>
             </td>
             <td><ChainDots d={d} /></td>
-            <td className="n"><MoneyCell d={d} /></td>
-            <td className="n">{d.revenue_collected ? inr(d.revenue_collected) : <span className="text-quaternary">—</span>}</td>
+            <td className="n">
+              <MoneyCell d={d} />
+              {d.revenue_collected ? (
+                <div className="cell-2 font-mono text-success-primary tnum">Paid {inr(d.revenue_collected)}</div>
+              ) : null}
+            </td>
             <td><OwnerCell d={d} /></td>
             <td><NextCell d={d} /></td>
             <td className="acts">
-              {/* The menu lives inside a clickable row, so its own presses must
-                  not also open the drawer behind it. */}
               <span className="inline-flex" onClick={(e) => e.stopPropagation()}>
                 <RowMenu d={d} acts={acts} />
               </span>
@@ -464,7 +515,7 @@ function RowMenu({ d, acts }: { d: any; acts: ReturnType<typeof useActs> }) {
     ...(head() ? [{ icon: "recon", label: "Reassign", act: () => acts.reassign(ref) }] : []),
     ...(head() ? [{ icon: "x", label: "Close deal", act: () => acts.closeDeal(ref), tone: "bad" }] : []),
   ];
-  return <MoreMenu small label="" items={items} />;
+  return <MoreMenu small ico label={"Actions for " + (d.customer_name || ref)} items={items} />;
 }
 
 /* ======================================================= THE PIPELINE ======
@@ -488,7 +539,9 @@ function Board({ list, sel, p }: { list: any[]; sel: string | null; p: Params })
           <StageColumn key={st} stage={st} sel={sel} p={p} items={list.filter((d: any) => d.stage === st)} />
         ))}
       </div>
-      <Notice ico="alert" text={<><b>Drag-to-move is deliberately absent.</b> A board move must route through the same guard modal as the drawer — a silent drop the server then refuses is worse than no drag at all. Open a card and change its stage there.</>} />
+      <p className="text-xs text-tertiary">
+        Stage changes open a logged confirmation dialog — click any card to move its stage.
+      </p>
     </div>
   );
 }
