@@ -43,7 +43,7 @@ import type { PlanPick } from "./PlanModal";
 import type { QuotationRow } from "./api";
 import type { PlanRow } from "../../../api/modules/adminOps";
 import {
-  BuilderLayout, BuilderSummary, FeatureFold, QuotationSheet, StepHead,
+  BuilderLayout, BuilderSummary, FeatureFold, OptionalTermsPicker, QuotationSheet, StepHead, pctAmt,
 } from "./bits";
 import type { LiveDoc } from "./bits";
 import {
@@ -69,6 +69,7 @@ export function BuilderBody({ q, onSaved, detail }: {
   const [taxMode, setTaxMode] = useState(q.taxMode);
   const [count, setCount] = useState(plan ? plan.installments || 1 : 1);
   const [includePlan, setIncludePlan] = useState(!!plan);
+  const [termsText, setTermsText] = useState(q.terms || DEFAULT_QUOTATION_TERMS);
   /* What has been typed but not yet saved, mirrored onto the sheet beside it. */
   const [live, setLive] = useState<LiveDoc>({});
   const { plans, loading: plansLoading } = usePlanCatalogue();
@@ -193,7 +194,7 @@ export function BuilderBody({ q, onSaved, detail }: {
     ...(plan ? [{ k: "Plan · " + (plan.termMonths ? plan.termMonths + " months" : "—"), v: inr(lineNet(plan).base) }] : []),
     ...(addons.length ? [{ k: "Add-ons", v: inr(addonGross) }] : []),
     { k: "Gross amount", v: inr(q.subtotalPaise), rule: true },
-    ...(q.discountAmountPaise ? [{ k: "Discount", v: "−" + inr(q.discountAmountPaise), tone: "warn" as const }] : []),
+    ...(q.discountAmountPaise ? [{ k: "Discount", v: pctAmt(q.discountPct || (q.subtotalPaise ? (q.discountAmountPaise / q.subtotalPaise) * 100 : 0), q.discountAmountPaise, true), tone: "warn" as const }] : []),
     { k: taxMode !== "not_applicable" ? "Taxable value" : "Subtotal", v: inr(q.taxablePaise), rule: true },
   ];
 
@@ -301,7 +302,10 @@ export function BuilderBody({ q, onSaved, detail }: {
                     ph="Anything the customer should read alongside the price." />
                 </FormField>
                 <FormField id="qTerms" label="Commercial terms">
-                  <Textarea id="qTerms" rows={7} defaultValue={q.terms || DEFAULT_QUOTATION_TERMS} onChange={mirror("terms")} />
+                  <Textarea id="qTerms" rows={7} value={termsText}
+                    onChange={(val) => { setTermsText(val); mirror("terms")(val); }} />
+                  <OptionalTermsPicker value={termsText} defaults={DEFAULT_QUOTATION_TERMS}
+                    onChange={(val) => { setTermsText(val); mirror("terms")(val); }} />
                 </FormField>
               </FormSection>
             </Card>

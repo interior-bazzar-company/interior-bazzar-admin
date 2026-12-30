@@ -25,7 +25,11 @@ export const SELLER = {
   tagline: "Unit of FEELSAFE TECHNOLOGY INDIA PRIVATE LIMITED",
   addr: "Plot no. 42, First Floor, Kh no. 27/14, Shiv Park, Kakrola, "
     + "New Delhi, South West Delhi 110078, Delhi",
+  phone: "+91 89208 98168",
+  email: "help@interiorbazzar.com",
+  domain: "interiorbazzar.com",
   cin: "U62090DL2024PTC434514",
+  udyam: "UDYAM-DL-10-0098290",
   gstin: "",            // registration in progress — the row prints CIN instead
   state: "Delhi",
 };
@@ -46,23 +50,82 @@ export const GST_RATES = [0, 5, 12, 18, 28];
 export const LEAD_DISCLAIMER_TERM =
   "Leads, enquiries, or connections associated with any plan are subject to prevailing market demand and platform activity, and do not constitute a guarantee or binding promise of volume, conversion, or business outcome.";
 
+const SHARED_TERMS_BODY = [
+  "2. Subscription Activation: The subscription period commences upon service activation, ensuring the client receives the agreed subscription duration.",
+  "3. Taxes: Applicable GST shall be reflected in the respective invoice.",
+  "5. Scope of Services: The selected subscription includes the features and services outlined in the plan, governed by Interior bazzar's applicable Terms of Service.",
+  "6. Service Objective: Interior bazzar aims to enhance business visibility, attract relevant customer enquiries and support business growth through digital marketing and sales automation.",
+  "7. Performance & Outcomes: Actual business outcomes may vary depending on market conditions, customer preferences, geographical factors and other business-related variables. Specific enquiries, conversions, revenue or returns are not assured.",
+  "8. Enquiry Qualification: The platform assists in identifying and qualifying potential customer opportunities. However, individual customer requirements, preferences and purchasing decisions may vary.",
+  "9. Performance Estimates: Any figures, projections or examples shared during discussions are intended for illustrative and planning purposes only.",
+  "10. Collaborative Approach: Effective results are supported by timely communication, consistent follow-ups, competitive offerings and active customer engagement from the client's business team.",
+  "11. Service Dependencies: Certain features may rely on third-party platforms and service providers. Any related changes or disruptions will be managed within Interior bazzar's reasonable operational capacity.",
+];
+
 export const DEFAULT_QUOTATION_TERMS = [
-  "1. This quotation is valid until the date stated above.",
-  "2. The subscription term begins on activation, not on the date of this quotation.",
-  "3. GST as applicable is shown above and is charged at the prevailing rate.",
-  "4. Payment is due against the invoice raised for each instalment of the agreed value.",
-  "5. Plan features are as listed and are subject to the Interior bazzar terms of service.",
-  `6. ${LEAD_DISCLAIMER_TERM}`,
+  "1. Quotation Validity: This quotation is valid until the date mentioned above. Pricing and promotional offers may be updated thereafter.",
+  SHARED_TERMS_BODY[0],
+  SHARED_TERMS_BODY[1],
+  "4. Payment Terms: Payments shall be made according to the mutually agreed commercial terms mentioned in the quotation.",
+  ...SHARED_TERMS_BODY.slice(2),
+  "12. Acceptance: Acceptance of this quotation or payment confirmation constitutes agreement to the selected plan, commercial terms and applicable Terms of Service.",
 ].join("\n");
 
 export const DEFAULT_INVOICE_TERMS = [
-  "1. Payment is due by the date stated above.",
-  "2. This tax invoice records the goods or services described above.",
-  "3. GST is charged at the prevailing rate and is shown separately.",
-  "4. The subscription term billed here is stated in months against the agreed term.",
-  "5. Please quote the invoice number on the transfer.",
-  `6. ${LEAD_DISCLAIMER_TERM}`,
+  "1. Invoice & Payment Due: This tax invoice records the goods or services described above. Payment is due by the date mentioned above.",
+  SHARED_TERMS_BODY[0],
+  SHARED_TERMS_BODY[1],
+  "4. Payment Terms: Payments shall be made according to the mutually agreed commercial terms mentioned on this invoice.",
+  ...SHARED_TERMS_BODY.slice(2),
+  "12. Acceptance: Payment confirmation constitutes agreement to the selected plan, commercial terms and applicable Terms of Service.",
 ].join("\n");
+
+export const OPTIONAL_TERMS: { label: string; text: string }[] = [
+  {
+    label: "Non-refundable",
+    text: "All amounts paid are non-refundable and non-transferable once the subscription or service is activated.",
+  },
+  {
+    label: "No mid-term cancellation",
+    text: "Subscriptions cannot be cancelled, paused, or downgraded mid-term; fees remain payable for the agreed duration.",
+  },
+  {
+    label: "100% advance",
+    text: "Services and subscription activation commence only after receipt of 100% advance payment.",
+  },
+  {
+    label: "Late payment fee",
+    text: "Overdue amounts may attract interest at 1.5% per month and temporary suspension of platform access until settled.",
+  },
+  {
+    label: "Scope & add-ons",
+    text: "Any deliverables, customisations, or services outside the line items listed above will be quoted and billed separately.",
+  },
+  {
+    label: "Demo / trial offer",
+    text: "This is a limited-period promotional/demo offering and does not guarantee renewal at the same rate or feature set.",
+  },
+];
+
+const stripTermPrefix = (line: string) => line.replace(/^\s*(?:\d+[.)]|[-•·])\s*/, "").trim();
+
+export function hasTermLine(terms: string, clause: string): boolean {
+  const needle = clause.trim().toLowerCase();
+  return terms.split("\n").some((ln) => stripTermPrefix(ln).toLowerCase() === needle);
+}
+
+/** Toggle a preset clause inside newline-separated numbered terms text. */
+export function toggleTermLine(terms: string, clause: string): string {
+  const lines = terms.split("\n").map((l) => l.trim()).filter(Boolean);
+  const needle = clause.trim().toLowerCase();
+  const idx = lines.findIndex((ln) => stripTermPrefix(ln).toLowerCase() === needle);
+  if (idx >= 0) {
+    lines.splice(idx, 1);
+  } else {
+    lines.push(clause.trim());
+  }
+  return lines.map((ln, i) => `${i + 1}. ${stripTermPrefix(ln)}`).join("\n");
+}
 
 /** How a catalogue plan is named ON the quotation: "Business · Signature".
  *  One function, so the picker, the header and the stored line all agree —

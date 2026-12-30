@@ -32,7 +32,7 @@ import { useShell } from "../../shell/ShellContext";
 import { errMessage } from "../../../api/apiService";
 import { STATUS_LABEL, STATUS_TONE, call, useQuotation, useQuotationVersions } from "./api";
 import { addonsOf, daysUntil, partyLine, planItemOf } from "./helpers";
-import { DocTimeline, Figures, PaperStage, QuotationSheet, VersionChip, VersionRailFrame } from "./bits";
+import { DocTimeline, Figures, PaperStage, QuotationSheet, VersionChip, VersionRailFrame, pctAmt } from "./bits";
 import ReasonModal from "./ReasonModal";
 import ReviseModal from "./ReviseModal";
 import PaymentLinkModal from "./PaymentLinkModal";
@@ -373,11 +373,14 @@ function ItemsTab({ q, onRevise }: { q: QuotationRow; onRevise: () => void }) {
             </td>
             <td className="tnum">{it.termMonths ? it.termMonths + " mo" : <span className="text-quaternary">—</span>}</td>
             <td className="n">{it.ratePerMonthPaise ? inr(it.ratePerMonthPaise) + "/mo" : inr(it.amountPaise)}</td>
-            <td className="n">{it.discountValue
-              ? it.discountType === "pct" ? it.discountValue + "%" : "−" + inr(it.discountValue)
-              : "—"}</td>
+            <td className="n whitespace-nowrap">{(() => {
+              const discPaise = Math.max(0, it.amountPaise - it.taxableAmountPaise);
+              if (!discPaise && !it.discountValue) return "—";
+              const pct = it.discountType === "pct" ? it.discountValue : it.amountPaise ? (discPaise / it.amountPaise) * 100 : 0;
+              return pctAmt(pct, discPaise || it.discountValue, true);
+            })()}</td>
             <td className="n">{inr(it.taxableAmountPaise)}</td>
-            <td className="n">{inr(it.taxAmountPaise)}<div className="cell-2">{it.taxRate}%</div></td>
+            <td className="n whitespace-nowrap">{pctAmt(it.taxRate, it.taxAmountPaise)}</td>
             <td className="n t">{inr(it.lineTotalPaise)}</td>
           </tr>
         ))} />
@@ -385,13 +388,13 @@ function ItemsTab({ q, onRevise }: { q: QuotationRow; onRevise: () => void }) {
       <Card title="Commercial summary" sub="what the server computed, and what the document prints">
         <KvList pairs={[
           ["Gross amount", inr(q.subtotalPaise)],
-          ["Discount", q.discountAmountPaise ? "−" + inr(q.discountAmountPaise) : null],
+          ["Discount", q.discountAmountPaise ? pctAmt(q.discountPct || (q.subtotalPaise ? (q.discountAmountPaise / q.subtotalPaise) * 100 : 0), q.discountAmountPaise, true) : null],
           [taxed ? "Taxable value" : "Subtotal", inr(q.taxablePaise)],
           ...(taxed
             ? q.igstPaise
-              ? [["IGST @ " + q.gstRate + "%", inr(q.igstPaise)] as [ReactNode, ReactNode]]
-              : [["CGST @ " + q.gstRate / 2 + "%", inr(q.cgstPaise)] as [ReactNode, ReactNode],
-                 ["SGST @ " + q.gstRate / 2 + "%", inr(q.sgstPaise)] as [ReactNode, ReactNode]]
+              ? [["IGST", pctAmt(q.gstRate, q.igstPaise)] as [ReactNode, ReactNode]]
+              : [["CGST", pctAmt(q.gstRate / 2, q.cgstPaise)] as [ReactNode, ReactNode],
+                 ["SGST", pctAmt(q.gstRate / 2, q.sgstPaise)] as [ReactNode, ReactNode]]
             : [["Tax", <span className="text-warning-primary">Not applicable</span>] as [ReactNode, ReactNode]]),
           ["Grand total", <span className="font-mono text-md font-semibold text-primary tnum">{inr(q.grandTotalPaise)}</span>],
         ]} />

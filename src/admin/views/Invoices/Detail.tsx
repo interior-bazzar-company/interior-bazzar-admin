@@ -14,7 +14,7 @@ import AdminOpsService from "../../../api/modules/adminOps";
 import type { InvoiceRow } from "../../../api/modules/adminOps";
 import { Alert, Button, Card, ConfirmModal, EmptyState, KvList, MoreMenu, PageHeader, PaneLoading, Pill, Table, Tabs, TbTitle, qs } from "../../ui";
 import type { MenuItem } from "../../ui";
-import { Figures } from "../Quotations/bits";
+import { Figures, pctAmt } from "../Quotations/bits";
 import { inr, fmtDate } from "../../ui/format";
 import { can, useNav, usePageChrome } from "../../shell/AdminShell";
 import { useShell } from "../../shell/ShellContext";
@@ -333,7 +333,7 @@ function PlanTab({ inv }: { inv: InvoiceRow }) {
               {it.hsn ? <div className="cell-2 font-mono tnum">HSN {it.hsn}</div> : null}
             </td>
             <td className="n">{inr(it.taxableAmountPaise)}</td>
-            <td className="n">{inr(it.taxAmountPaise)}<div className="cell-2">{it.taxRate}%</div></td>
+            <td className="n whitespace-nowrap">{pctAmt(it.taxRate, it.taxAmountPaise)}</td>
             <td className="n"><b>{inr(it.lineTotalPaise)}</b></td>
           </tr>
         ))} />
@@ -343,9 +343,9 @@ function PlanTab({ inv }: { inv: InvoiceRow }) {
           [taxed ? "Taxable value" : "Subtotal", inr(inv.taxableTotalPaise)],
           ...(taxed
             ? inv.igstPaise
-              ? [["IGST @ " + inv.gstRate + "%", inr(inv.igstPaise)] as [ReactNode, ReactNode]]
-              : [["CGST @ " + inv.gstRate / 2 + "%", inr(inv.cgstPaise)] as [ReactNode, ReactNode],
-                 ["SGST @ " + inv.gstRate / 2 + "%", inr(inv.sgstPaise)] as [ReactNode, ReactNode]]
+              ? [["IGST", pctAmt(inv.gstRate, inv.igstPaise)] as [ReactNode, ReactNode]]
+              : [["CGST", pctAmt(inv.gstRate / 2, inv.cgstPaise)] as [ReactNode, ReactNode],
+                 ["SGST", pctAmt(inv.gstRate / 2, inv.sgstPaise)] as [ReactNode, ReactNode]]
             : [["Tax", <span className="text-quaternary">Not applicable</span>] as [ReactNode, ReactNode]]),
           ["Grand total", <b className="font-mono tnum">{inr(inv.grandTotalPaise)}</b>],
         ]} />

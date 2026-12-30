@@ -23,6 +23,7 @@ import { useShell } from "../../shell/ShellContext";
 import { AppExceptions, SERVICE_MESSAGE, errMessage } from "../../../api/apiService";
 import { usePlanCatalogue } from "../Quotations/api";
 import { DEFAULT_INVOICE_TERMS, STATES, planLabel } from "../Quotations/helpers";
+import { OptionalTermsPicker } from "../Quotations/bits";
 import { call, paiseToRupees, rupeesToPaise } from "./api";
 import type { InvoiceRow } from "./api";
 import { addonsOf, blockersOf, planItemOf } from "./helpers";
@@ -47,6 +48,7 @@ export function BuilderBody({ inv, onSaved, detail }: { inv: InvoiceRow; onSaved
   const [taxMode, setTaxMode] = useState(inv.taxMode);
   const [manualOverride, setManualOverride] = useState(!!inv.manualOverride || !inv.quotationId || !inv.dealRef);
   const [includePlan, setIncludePlan] = useState(!!plan);
+  const [termsText, setTermsText] = useState(inv.terms || DEFAULT_INVOICE_TERMS);
   const { toast } = useShell();
   const { go } = useNav();
 
@@ -276,7 +278,8 @@ export function BuilderBody({ inv, onSaved, detail }: { inv: InvoiceRow; onSaved
                     ph="Anything the customer should read alongside the figures." />
                 </FormField>
                 <FormField id="nvTerms" label="Payment terms">
-                  <Textarea id="nvTerms" rows={7} defaultValue={inv.terms || DEFAULT_INVOICE_TERMS} />
+                  <Textarea id="nvTerms" rows={7} value={termsText} onChange={setTermsText} />
+                  <OptionalTermsPicker value={termsText} defaults={DEFAULT_INVOICE_TERMS} onChange={setTermsText} />
                 </FormField>
               </FormSection>
             </Card>

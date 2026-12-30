@@ -21,7 +21,7 @@ import type { InvoiceRow, QuotationRow, TaxMode } from "../../../api/modules/adm
 import { BrandLogo, Button, Card, Icon, Pill, Radio, Segmented, SelectInput, Timeline } from "../../ui";
 import { inr, inrWords, fmtDate } from "../../ui/format";
 import { usePlanCatalogue } from "./api";
-import { DEFAULT_INVOICE_TERMS, DEFAULT_QUOTATION_TERMS, GST_RATES, SELLER, featuresOf } from "./helpers";
+import { DEFAULT_INVOICE_TERMS, DEFAULT_QUOTATION_TERMS, GST_RATES, OPTIONAL_TERMS, SELLER, featuresOf, hasTermLine, toggleTermLine } from "./helpers";
 
 /* ------------------------------------------------------------- the ink --- */
 /* The micro-label, in paper's own palette. `label-mono` is the same device
@@ -88,6 +88,32 @@ export type SheetMoneyRow = {
 /* One drawing, both documents. The caller hands it a normalised model rather
    than a QuotationRow or an InvoiceRow, so neither module can drift from the
    other and the whole thing stays readable at 24rem. */
+function fmtPct(v: number): string {
+  const r = Math.round(v * 100) / 100;
+  return `${Number.isInteger(r) ? r : r}%`;
+}
+
+export function pctAmt(pct: number, amtPaise: number, neg?: boolean): string {
+  const s = `${neg ? "−" : ""}${inr(amtPaise)}`;
+  return pct > 0 ? `${fmtPct(pct)} (${s})` : s;
+}
+
+function parseTermLines(raw?: string): { head: string; body: string }[] {
+  if (!raw) return [];
+  const out: { head: string; body: string }[] = [];
+  for (const ln of raw.split("\n")) {
+    const clean = ln.replace(/^[\s·•\-0-9.]+/, "").replace(/\*\*/g, "").trim();
+    if (!clean) continue;
+    const colon = clean.indexOf(":");
+    if (colon > 0 && colon <= 48 && clean.slice(colon + 1).trim()) {
+      out.push({ head: clean.slice(0, colon).trim(), body: clean.slice(colon + 1).trim() });
+    } else {
+      out.push({ head: "", body: clean });
+    }
+  }
+  return out;
+}
+
 export function DocSheet({
   kind,
   number,
@@ -123,159 +149,223 @@ export function DocSheet({
   className?: string;
 }) {
   const mark = stamp || (draft ? "DRAFT" : "");
+  const parsedTerms = parseTermLines(terms);
+  const hasPage2 = parsedTerms.length > 0 || !!notes;
+
   return (
-    <Paper compact={compact} className={className}>
-      {mark ? <Watermark text={mark} /> : null}
-
-      <div className="relative z-10 flex min-w-0 flex-col">
-        {/* --------------------------------------------------- letterhead */}
-        <header className="flex flex-wrap items-start justify-between gap-4 border-b border-neutral-200 pb-4">
-          <div className="flex min-w-0 items-start gap-3">
-            <BrandLogo size={compact ? 32 : 40} />
-            <div className="min-w-0">
-              <div className={cx("font-semibold text-neutral-900", compact ? "text-sm" : "text-md")}>{SELLER.brand}</div>
-              <div className="text-neutral-500">{SELLER.tagline}</div>
-              <div className="mt-1 max-w-xs text-neutral-500">{SELLER.addr}</div>
-              <div className="mt-1 font-mono text-neutral-600 tnum">{SELLER.gstin ? "GSTIN " + SELLER.gstin : "CIN " + SELLER.cin}</div>
-            </div>
-          </div>
-          <div className="shrink-0 text-right">
-            <PaperKey className="text-right">{kind}</PaperKey>
-            <div className={cx("mt-0.5 font-mono font-semibold text-neutral-900 tnum", compact ? "text-sm" : "text-lg")}>{number}</div>
-          </div>
-        </header>
-
-        {/* ----------------------------------------------- parties & dates */}
-        <div className="grid gap-5 border-b border-neutral-200 py-4 sm:grid-cols-2">
-          <div className="min-w-0">
-            <PaperKey>{billTo.title}</PaperKey>
-            <div className="mt-1 flex flex-col gap-0.5">
-              {billTo.lines.map((l, i) => (
-                <div key={i} className={cx("[overflow-wrap:anywhere]", i === 0 ? "font-semibold text-neutral-900" : "text-neutral-600")}>
-                  {l}
-                </div>
-              ))}
-            </div>
-          </div>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 self-start sm:justify-self-end sm:text-right">
-            {meta.map((m, i) => (
-              <div key={i} className="contents">
-                <dt className="font-mono text-2xs tracking-wider text-neutral-500 uppercase">{m[0]}</dt>
-                <dd className="font-medium text-neutral-800 tnum">{m[1]}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-
-        {/* ------------------------------------------------------- the lines */}
-        <div className="-mx-1 overflow-x-auto py-4">
-          <table className="w-full border-collapse px-1 text-left">
-            <thead>
-              <tr className="border-b border-neutral-300">
-                <th scope="col" className="py-1.5 pr-2 font-mono text-2xs font-medium tracking-wider text-neutral-500 uppercase">
-                  Description
-                </th>
-                {taxed ? (
-                  <th scope="col" className="px-2 py-1.5 text-right font-mono text-2xs font-medium tracking-wider text-neutral-500 uppercase">
-                    Taxable
-                  </th>
-                ) : null}
-                {taxed ? (
-                  <th scope="col" className="px-2 py-1.5 text-right font-mono text-2xs font-medium tracking-wider text-neutral-500 uppercase">
-                    GST
-                  </th>
-                ) : null}
-                <th scope="col" className="py-1.5 pl-2 text-right font-mono text-2xs font-medium tracking-wider text-neutral-500 uppercase">
-                  Amount
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.length ? (
-                items.map((it) => (
-                  <tr key={it.key} className="border-b border-neutral-200 align-top last:border-0">
-                    <td className="py-2 pr-2">
-                      <div className="font-medium text-neutral-900">{it.name}</div>
-                      {it.sub ? <div className="mt-0.5 text-neutral-500">{it.sub}</div> : null}
-                      {it.hsn || it.term ? (
-                        <div className="mt-0.5 font-mono text-2xs text-neutral-500 tnum">
-                          {it.hsn ? "HSN " + it.hsn : ""}
-                          {it.hsn && it.term ? " · " : ""}
-                          {it.term}
-                        </div>
-                      ) : null}
-                      {/* Two columns on anything but a phone: a fifteen-item
-                          tier printed as one list pushes the money block onto
-                          a second page for no reason. */}
-                      {it.feats && it.feats.length ? (
-                        <ul className="mt-1.5 grid gap-x-4 gap-y-0.5 text-neutral-600 sm:grid-cols-2">
-                          {it.feats.map((f, i) => (
-                            <li key={i} className="flex gap-1.5 [overflow-wrap:anywhere]">
-                              <span aria-hidden="true" className="text-neutral-400">✓</span>
-                              <span>{f}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : null}
-                    </td>
-                    {taxed ? <td className="px-2 py-2 text-right font-mono text-neutral-700 tnum">{inr(it.taxablePaise)}</td> : null}
-                    {taxed ? (
-                      <td className="px-2 py-2 text-right font-mono text-neutral-700 tnum">
-                        {inr(it.taxPaise)}
-                        <span className="block text-2xs text-neutral-500">{it.taxRate}%</span>
-                      </td>
-                    ) : null}
-                    <td className="py-2 pl-2 text-right font-mono font-semibold text-neutral-900 tnum">{inr(it.totalPaise)}</td>
-                  </tr>
-                ))
-              ) : (
-                <tr>
-                  <td colSpan={taxed ? 4 : 2} className="py-6 text-center text-neutral-400">
-                    No lines on this document yet.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-
-        {/* ------------------------------------------------- the money block */}
-        <div className="flex justify-end border-t border-neutral-200 pt-3">
-          <dl className="w-full max-w-xs">
-            {money.map((r, i) => (
-              <div key={i} className={cx("flex items-baseline justify-between gap-4 py-1", r.rule && "mt-1 border-t border-neutral-200 pt-2", r.strong && "mt-1 border-t-2 border-neutral-800 pt-2")}>
-                <dt className={cx(r.strong ? "font-semibold text-neutral-900" : "text-neutral-600")}>{r.k}</dt>
-                <dd className={cx("font-mono tnum", r.strong ? "text-md font-semibold text-neutral-900" : "text-neutral-800")}>{r.v}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-        <div className="mt-1 text-right text-neutral-500 italic">{inrWords(totalPaise)}</div>
-
-        {/* --------------------------------------------------- what it says */}
-        {notes || terms ? (
-          <div className="mt-4 grid gap-4 border-t border-neutral-200 pt-4 sm:grid-cols-2">
-            {notes ? (
-              <div className="min-w-0">
-                <PaperKey>Notes</PaperKey>
-                <p className="mt-1 whitespace-pre-wrap text-neutral-700">{notes}</p>
-              </div>
-            ) : null}
-            {terms ? (
-              <div className="min-w-0">
-                <PaperKey>Terms</PaperKey>
-                <p className="mt-1 whitespace-pre-wrap text-neutral-700">{terms}</p>
-              </div>
-            ) : null}
+    <div className="flex w-full flex-col gap-8 print:block print:gap-0">
+      {/* ══════════════════════════ PAGE 1: COST & COMMERCIAL SUMMARY ══════════════════════════ */}
+      <div className="flex w-full flex-col gap-2">
+        {hasPage2 ? (
+          <div className="font-mono text-2xs font-medium tracking-wider text-tertiary uppercase print:hidden">
+            Page 1 of 2 · Cost &amp; Commercial Summary
           </div>
         ) : null}
+        <Paper compact={compact} className={className}>
+          {mark ? <Watermark text={mark} /> : null}
 
-        <footer className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-200 pt-3 text-neutral-500">
-          <span>{SELLER.brand} · {SELLER.state}</span>
-          <span className="text-right">{foot || "This is a computer-generated document."}</span>
-        </footer>
+          <div className="relative z-10 flex min-w-0 flex-col">
+            <header className="flex flex-wrap items-start justify-between gap-4 border-b border-neutral-200 pb-4">
+              <div className="flex min-w-0 items-start gap-3">
+                <BrandLogo size={compact ? 32 : 40} />
+                <div className="min-w-0">
+                  <div className={cx("font-semibold text-neutral-900", compact ? "text-sm" : "text-md")}>{SELLER.brand}</div>
+                  <div className="text-neutral-500">{SELLER.tagline}</div>
+                  <div className="mt-1 max-w-xs text-neutral-500">{SELLER.addr}</div>
+                  <div className="mt-1 font-mono text-neutral-600 tnum">{SELLER.gstin ? "GSTIN " + SELLER.gstin : "CIN " + SELLER.cin}</div>
+                </div>
+              </div>
+              <div className="shrink-0 text-right">
+                <PaperKey className="text-right">{kind}</PaperKey>
+                <div className={cx("mt-0.5 font-mono font-semibold text-neutral-900 tnum", compact ? "text-sm" : "text-lg")}>{number}</div>
+              </div>
+            </header>
+
+            <div className="grid gap-5 border-b border-neutral-200 py-4 sm:grid-cols-2">
+              <div className="min-w-0">
+                <PaperKey>{billTo.title}</PaperKey>
+                <div className="mt-1 flex flex-col gap-0.5">
+                  {billTo.lines.map((l, i) => (
+                    <div key={i} className={cx("[overflow-wrap:anywhere]", i === 0 ? "font-semibold text-neutral-900" : "text-neutral-600")}>
+                      {l}
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 self-start sm:justify-self-end sm:text-right">
+                {meta.map((m, i) => (
+                  <div key={i} className="contents">
+                    <dt className="font-mono text-2xs tracking-wider text-neutral-500 uppercase">{m[0]}</dt>
+                    <dd className="font-medium text-neutral-800 tnum">{m[1]}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+
+            <div className="-mx-1 overflow-x-auto py-4">
+              <table className="w-full border-collapse px-1 text-left">
+                <thead>
+                  <tr className="border-b border-neutral-300">
+                    <th scope="col" className="py-1.5 pr-2 font-mono text-2xs font-medium tracking-wider text-neutral-500 uppercase">
+                      Description
+                    </th>
+                    {taxed ? (
+                      <th scope="col" className="px-2 py-1.5 text-right font-mono text-2xs font-medium tracking-wider text-neutral-500 uppercase">
+                        Taxable
+                      </th>
+                    ) : null}
+                    {taxed ? (
+                      <th scope="col" className="px-2 py-1.5 text-right font-mono text-2xs font-medium tracking-wider text-neutral-500 uppercase">
+                        GST
+                      </th>
+                    ) : null}
+                    <th scope="col" className="py-1.5 pl-2 text-right font-mono text-2xs font-medium tracking-wider text-neutral-500 uppercase">
+                      Amount
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.length ? (
+                    items.map((it) => (
+                      <tr key={it.key} className="border-b border-neutral-200 align-top last:border-0">
+                        <td className="py-2 pr-2">
+                          <div className="font-medium text-neutral-900">{it.name}</div>
+                          {it.sub ? <div className="mt-0.5 text-neutral-500">{it.sub}</div> : null}
+                          {it.hsn || it.term ? (
+                            <div className="mt-0.5 font-mono text-2xs text-neutral-500 tnum">
+                              {it.hsn ? "HSN " + it.hsn : ""}
+                              {it.hsn && it.term ? " · " : ""}
+                              {it.term}
+                            </div>
+                          ) : null}
+                          {it.feats && it.feats.length ? (
+                            <ul className="mt-1.5 grid gap-x-4 gap-y-0.5 text-neutral-600 sm:grid-cols-2">
+                              {it.feats.map((f, i) => (
+                                <li key={i} className="flex gap-1.5 [overflow-wrap:anywhere]">
+                                  <span aria-hidden="true" className="text-neutral-400">✓</span>
+                                  <span>{f}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : null}
+                        </td>
+                        {taxed ? <td className="px-2 py-2 text-right font-mono text-neutral-700 tnum">{inr(it.taxablePaise)}</td> : null}
+                        {taxed ? (
+                          <td className="px-2 py-2 text-right font-mono text-neutral-700 tnum whitespace-nowrap">
+                            {pctAmt(it.taxRate, it.taxPaise)}
+                          </td>
+                        ) : null}
+                        <td className="py-2 pl-2 text-right font-mono font-semibold text-neutral-900 tnum">{inr(it.totalPaise)}</td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={taxed ? 4 : 2} className="py-6 text-center text-neutral-400">
+                        No lines on this document yet.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="flex justify-end border-t border-neutral-200 pt-3">
+              <dl className="w-full max-w-xs">
+                {money.map((r, i) => (
+                  <div key={i} className={cx("flex items-baseline justify-between gap-4 py-1", r.rule && "mt-1 border-t border-neutral-200 pt-2", r.strong && "mt-1 border-t-2 border-neutral-800 pt-2")}>
+                    <dt className={cx(r.strong ? "font-semibold text-neutral-900" : "text-neutral-600")}>{r.k}</dt>
+                    <dd className={cx("font-mono tnum", r.strong ? "text-md font-semibold text-neutral-900" : "text-neutral-800")}>{r.v}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+            <div className="mt-1 text-right text-neutral-500 italic">{inrWords(totalPaise)}</div>
+
+            <footer className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-200 pt-3 text-neutral-500">
+              <span>{SELLER.brand} · {SELLER.state}</span>
+              <span className="text-right">
+                {hasPage2 ? <><b>Page 1 of 2</b> · T&amp;C &amp; About us on Page 2</> : (foot || "This is a computer-generated document.")}
+              </span>
+            </footer>
+          </div>
+        </Paper>
       </div>
-    </Paper>
+
+      {/* ══════════════════════════ PAGE 2: TERMS & CONDITIONS + ABOUT BRAND ══════════════════════════ */}
+      {hasPage2 ? (
+        <div className="flex w-full flex-col gap-2 print:break-before-page">
+          <div className="font-mono text-2xs font-medium tracking-wider text-tertiary uppercase print:hidden">
+            Page 2 of 2 · Terms &amp; Conditions &amp; About Our Brand
+          </div>
+          <Paper compact={compact} className={className}>
+            {mark ? <Watermark text={mark} /> : null}
+
+            <div className="relative z-10 flex min-w-0 flex-col gap-4">
+              <header className="flex items-center justify-between gap-3 border-b-2 border-neutral-900 pb-3">
+                <div className="flex items-center gap-2.5">
+                  <BrandLogo size={24} />
+                  <span className="text-sm font-semibold text-neutral-900">{SELLER.brand}</span>
+                </div>
+                <div className="text-right text-2xs text-neutral-500">
+                  <div className="font-mono font-semibold text-neutral-800">{kind} · {number}</div>
+                  <div>Terms &amp; Conditions &amp; About Our Brand</div>
+                </div>
+              </header>
+
+              {parsedTerms.length ? (
+                <section>
+                  <PaperKey className="border-b border-neutral-300 pb-1.5 text-neutral-900">Terms &amp; Conditions</PaperKey>
+                  <ol className="mt-2.5 list-decimal space-y-1.5 pl-4 text-neutral-700">
+                    {parsedTerms.map((t, i) => (
+                      <li key={i} className="pl-1 leading-relaxed">
+                        {t.head ? <strong className="font-semibold text-neutral-900">{t.head}: </strong> : null}
+                        {t.body}
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+              ) : null}
+
+              {notes ? (
+                <section className="rounded-md border border-neutral-200 bg-neutral-50 p-3">
+                  <PaperKey>Additional Notes</PaperKey>
+                  <p className="mt-1 whitespace-pre-wrap text-neutral-700">{notes}</p>
+                </section>
+              ) : null}
+
+              <section className="rounded-md border border-neutral-200 border-l-[3px] border-l-emerald-700 bg-neutral-50/70 p-3.5">
+                <PaperKey className="text-emerald-800">About {SELLER.brand}</PaperKey>
+                <p className="mt-1.5 leading-relaxed text-neutral-800">
+                  <strong className="font-semibold">{SELLER.brand}</strong> ({SELLER.tagline}) is a digital discovery,
+                  business-visibility, and enquiry-enablement platform built for the interiors, architecture, sanitaryware,
+                  and allied building-materials industry. We help businesses showcase their offerings, attract relevant
+                  customer enquiries, and streamline follow-ups through digital marketing and sales automation.
+                </p>
+                <div className="mt-2.5 grid gap-3 border-t border-neutral-200 pt-2.5 text-2xs text-neutral-600 sm:grid-cols-3">
+                  <div>
+                    <div className="font-semibold text-neutral-900 uppercase">Registered office</div>
+                    <div className="mt-0.5">{SELLER.addr}</div>
+                  </div>
+                  <div>
+                    <div className="font-semibold text-neutral-900 uppercase">Contact</div>
+                    <div className="mt-0.5">{SELLER.phone}<br />{SELLER.email}<br />{SELLER.domain}</div>
+                  </div>
+                  <div>
+                    <div className="font-semibold text-neutral-900 uppercase">Statutory details</div>
+                    <div className="mt-0.5 font-mono">CIN {SELLER.cin}<br />{SELLER.udyam}</div>
+                  </div>
+                </div>
+              </section>
+
+              <footer className="mt-1 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-200 pt-3 text-neutral-500">
+                <span>{foot || "This is a computer-generated document."}</span>
+                <span className="font-semibold text-neutral-700">Page 2 of 2</span>
+              </footer>
+            </div>
+          </Paper>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -316,12 +406,12 @@ export function QuotationSheet({ q, compact, live, className }: { q: QuotationRo
   const p = q.party;
   const term = live && live.termMonths !== undefined && live.termMonths !== "" ? Number(live.termMonths) : plan ? plan.termMonths : null;
   const money: SheetMoneyRow[] = [{ k: "Gross amount", v: inr(q.subtotalPaise) }];
-  if (q.discountAmountPaise) money.push({ k: "Discount " + (q.discountPct ? "(" + q.discountPct + "%)" : ""), v: "−" + inr(q.discountAmountPaise) });
+  if (q.discountAmountPaise) money.push({ k: "Discount", v: pctAmt(q.discountPct || (q.subtotalPaise ? (q.discountAmountPaise / q.subtotalPaise) * 100 : 0), q.discountAmountPaise, true) });
   money.push({ k: taxed ? "Taxable value" : "Subtotal", v: inr(q.taxablePaise), rule: true });
-  if (taxed && q.igstPaise) money.push({ k: "IGST @ " + q.gstRate + "%", v: inr(q.igstPaise) });
+  if (taxed && q.igstPaise) money.push({ k: "IGST", v: pctAmt(q.gstRate, q.igstPaise) });
   else if (taxed) {
-    money.push({ k: "CGST @ " + q.gstRate / 2 + "%", v: inr(q.cgstPaise) });
-    money.push({ k: "SGST @ " + q.gstRate / 2 + "%", v: inr(q.sgstPaise) });
+    money.push({ k: "CGST", v: pctAmt(q.gstRate / 2, q.cgstPaise) });
+    money.push({ k: "SGST", v: pctAmt(q.gstRate / 2, q.sgstPaise) });
   } else money.push({ k: "GST", v: "Not applicable" });
   money.push({ k: "Grand total", v: inr(q.grandTotalPaise), strong: true });
 
@@ -389,10 +479,10 @@ export function InvoiceSheet({ inv, compact, live, className }: { inv: InvoiceRo
   const b = inv.billing;
   const money: SheetMoneyRow[] = [{ k: "Subtotal", v: inr(inv.subtotalPaise) }];
   money.push({ k: taxed ? "Taxable value" : "Amount", v: inr(inv.taxableTotalPaise), rule: true });
-  if (taxed && inv.igstPaise) money.push({ k: "IGST @ " + inv.gstRate + "%", v: inr(inv.igstPaise) });
+  if (taxed && inv.igstPaise) money.push({ k: "IGST", v: pctAmt(inv.gstRate, inv.igstPaise) });
   else if (taxed) {
-    money.push({ k: "CGST @ " + inv.gstRate / 2 + "%", v: inr(inv.cgstPaise) });
-    money.push({ k: "SGST @ " + inv.gstRate / 2 + "%", v: inr(inv.sgstPaise) });
+    money.push({ k: "CGST", v: pctAmt(inv.gstRate / 2, inv.cgstPaise) });
+    money.push({ k: "SGST", v: pctAmt(inv.gstRate / 2, inv.sgstPaise) });
   } else money.push({ k: "GST", v: "Not applicable" });
   money.push({ k: "Grand total", v: inr(inv.grandTotalPaise), strong: true });
 
@@ -541,10 +631,10 @@ export function BuilderSummary({
           </div>
           {intra
             ? <>
-                <MoneyLine k={"CGST (" + gstRate / 2 + "%)"} v={inr(cgstPaise)} />
-                <MoneyLine k={"SGST (" + gstRate / 2 + "%)"} v={inr(sgstPaise)} />
+                <MoneyLine k="CGST" v={pctAmt(gstRate / 2, cgstPaise)} />
+                <MoneyLine k="SGST" v={pctAmt(gstRate / 2, sgstPaise)} />
               </>
-            : <MoneyLine k={"IGST (" + gstRate + "%)"} v={inr(igstPaise)} />}
+            : <MoneyLine k="IGST" v={pctAmt(gstRate, igstPaise)} />}
           <p className="text-xs text-tertiary">
             {intra
               ? "Intra-state supply · " + SELLER.state
@@ -751,14 +841,59 @@ export function DocFrame({ title, html, frameRef }: { title: string; html: strin
       title={title}
       srcDoc={html}
       sandbox="allow-same-origin allow-modals"
-      className="w-full max-w-full rounded-lg border-0 bg-white shadow-lg print:rounded-none print:shadow-none"
+      className="w-full max-w-full border-0 bg-transparent print:rounded-none print:shadow-none"
       /* grown to the sheet's real height once it lays out, so a document that
          runs onto a second page does not get its own scrollbar inside the panel */
       onLoad={(e) => {
         const d = e.currentTarget.contentDocument;
-        if (d) e.currentTarget.style.height = d.documentElement.scrollHeight + "px";
+        if (d) e.currentTarget.style.height = d.documentElement.scrollHeight + 8 + "px";
       }}
-      style={{ width: "210mm", height: "297mm" }}
+      style={{ width: "100%", maxWidth: "1720px", height: "297mm" }}
     />
+  );
+}
+
+/* ----------------------------------------------------- optional terms --- */
+/* One-click optional clauses for both Quotation and Invoice builders. Toggling
+   a chip appends/removes that line in the plain Terms textarea and renumbers
+   cleanly; no extra backend table or migration needed. */
+export function OptionalTermsPicker({ value, defaults, onChange }: {
+  value: string; defaults: string; onChange: (next: string) => void;
+}) {
+  const changed = value.trim() !== defaults.trim();
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+      <span className="mr-1 text-xs text-quaternary">Add optional clause:</span>
+      {OPTIONAL_TERMS.map((opt) => {
+        const active = hasTermLine(value, opt.text);
+        return (
+          <button
+            key={opt.label}
+            type="button"
+            title={opt.text}
+            aria-pressed={active}
+            onClick={() => onChange(toggleTermLine(value, opt.text))}
+            className={cx(
+              "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium transition duration-100",
+              active
+                ? "border-brand bg-brand-primary text-brand-secondary"
+                : "border-secondary bg-primary text-secondary hover:border-primary hover:text-primary",
+            )}
+          >
+            <span aria-hidden="true">{active ? "✓" : "+"}</span>
+            {opt.label}
+          </button>
+        );
+      })}
+      {changed ? (
+        <button
+          type="button"
+          onClick={() => onChange(defaults)}
+          className="ml-1 text-xs font-medium text-tertiary underline-offset-2 hover:text-primary hover:underline"
+        >
+          Reset defaults
+        </button>
+      ) : null}
+    </div>
   );
 }
