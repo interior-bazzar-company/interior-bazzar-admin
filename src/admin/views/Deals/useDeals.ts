@@ -17,7 +17,7 @@
    ============================================================================= */
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
-import { errorLine, qs } from "../../ui";
+import { errorLine, publicDocUrl, qs } from "../../ui";
 import { fmtDate, inr as inrFmt } from "../../ui/format";
 import { go } from "../../ui/nav";
 import { can } from "../../shell/AdminShell";
@@ -669,27 +669,9 @@ export function useDealDocs(ref: string | null): DealDocsState {
   return state;
 }
 
-/** Generates Google Form URL prefilled with current deal facts for sharing with client */
+/** Returns the signed public URL for Interior bazzar's own Business Onboarding Form (`/f/<token>`). */
 export function getPrefilledIntakeFormUrl(dl: any): string {
-  const base = "https://docs.google.com/forms/d/e/1FAIpQLSfY1mKlILFcJ_CAxCT8q1NlBesqCJlsMoPtq03eOC9BFUB9_A/viewform";
-  const params = new URLSearchParams();
-  params.set("usp", "pp_url");
-
-  const bizName = dl?.business_name || dl?.businessName || "";
-  const contactName = dl?.customer_name || dl?.contactName || "";
-  const phone = dl?.phone || "";
-  const email = dl?.email || dl?.customer_email || "";
-  const city = dl?.city || "";
-  const state = dl?.state || "";
-  const address = dl?.address || (city ? `${city}${state ? ", " + state : ""}` : "");
-
-  if (email) params.set("emailAddress", email);
-  if (bizName) params.set("entry.1648714462", bizName);
-  if (contactName) params.set("entry.1009337288", contactName);
-  if (phone) params.set("entry.1996676158", phone);
-  if (city) params.set("entry.754127033", city);
-  if (address) params.set("entry.279246687", address);
-
-  return `${base}?${params.toString()}`;
+  const path = dl?.intake_form_path || dl?.intakeFormPath || "";
+  return path ? publicDocUrl(path) : "";
 }
 

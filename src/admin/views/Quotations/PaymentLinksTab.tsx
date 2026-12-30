@@ -9,6 +9,8 @@ import { useNav } from "../../shell/AdminShell";
 import { errMessage } from "../../../api/apiService";
 import { call } from "./api";
 import PaymentLinkModal from "./PaymentLinkModal";
+import MarkPaidOfflineModal from "./MarkPaidOfflineModal";
+import LinkDealModal from "./LinkDealModal";
 import { can, canGeneratePaymentLink } from "../../auth/session";
 
 const TONE: Record<string, "warn" | "ok" | "neutral" | "bad"> = {
@@ -109,6 +111,36 @@ export default function PaymentLinksTab() {
                 },
               },
               { icon: "refresh", label: "Sync status", act: () => sync(lnk.id) },
+              ...(lnk.status === "created" && (can("payments", "record") || can("invoices", "issue") || can("invoices", "create"))
+                ? [{
+                    icon: "check" as const,
+                    label: "Mark paid offline",
+                    act: () => modal(
+                      <MarkPaidOfflineModal
+                        link={lnk}
+                        onClose={closeLayer}
+                        onSuccess={(msg) => { closeLayer(); toast(msg, "ok"); setTick((t) => t + 1); }}
+                      />,
+                      "md",
+                    ),
+                  }]
+                : []),
+              ...(!lnk.dealRef && (can("deals", "edit") || can("invoices", "edit") || can("quotations", "edit") || can("payments", "record"))
+                ? [{
+                    icon: "link" as const,
+                    label: "Link to deal",
+                    act: () => modal(
+                      <LinkDealModal
+                        kind="payment_link"
+                        id={lnk.id}
+                        label={lnk.plinkId}
+                        onClose={closeLayer}
+                        onLinked={(ref) => { closeLayer(); toast(`Linked to ${ref}.`, "ok"); setTick((t) => t + 1); }}
+                      />,
+                      "md",
+                    ),
+                  }]
+                : []),
               ...(lnk.invoiceId ? [{ icon: "invoice" as const, label: "Open invoice", act: () => go("#/invoices/" + lnk.invoiceId) }] : []),
               ...(lnk.quotationId ? [{ icon: "quote" as const, label: "Open quotation", act: () => go("#/quotations/" + lnk.quotationId) }] : []),
               ...(lnk.dealRef ? [{ icon: "deal" as const, label: "Open deal", act: () => go("#/deals/" + lnk.dealRef) }] : []),

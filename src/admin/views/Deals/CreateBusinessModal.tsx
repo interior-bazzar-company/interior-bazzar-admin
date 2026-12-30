@@ -395,7 +395,7 @@ export function CreateBusinessModal({
 
         {hasIntake ? (
           <div className="flex items-center gap-2 rounded-lg border border-brand/20 bg-brand-primary/10 px-3 py-2 text-xs text-brand-secondary font-medium">
-            <span>✓ Pre-filled using Google Form onboarding intake data</span>
+            <span>✓ Pre-filled using onboarding intake form data</span>
           </div>
         ) : hasFunnel ? (
           <div className="flex items-center gap-2 rounded-lg border border-border-secondary bg-surface-secondary px-3 py-2 text-xs text-secondary font-medium">

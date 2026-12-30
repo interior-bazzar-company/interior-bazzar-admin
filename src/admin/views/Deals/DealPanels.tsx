@@ -21,6 +21,7 @@ import { ChainStrip } from "../chainStrip";
 import { STATUS_LABEL as Q_LABEL, call } from "../Quotations/api";
 import { STATUS_LABEL as I_LABEL } from "../Invoices/api";
 import PaymentLinkModal from "../Quotations/PaymentLinkModal";
+import MarkPaidOfflineModal from "../Quotations/MarkPaidOfflineModal";
 import { canGeneratePaymentLink } from "../../auth/session";
 import { D, STAGE, daysFrom, inr, place, refusalOf, render, usePop } from "./useDeals";
 import type { DealDocsState, Params } from "./useDeals";
@@ -172,6 +173,28 @@ export function DealBillingPanel({ dl, docs }: { dl: any; docs: DealDocsState })
                     >
                       Copy
                     </Button>
+                    {pl.status === "created" && (can("payments", "record") || can("invoices", "issue") || can("invoices", "create")) ? (
+                      <Button
+                        color="primary"
+                        size="xs"
+                        ico="check"
+                        className="flex-1"
+                        onClick={() => shell.modal(
+                          <MarkPaidOfflineModal
+                            link={pl}
+                            onClose={shell.closeLayer}
+                            onSuccess={(msg) => {
+                              shell.closeLayer();
+                              shell.toast(msg, "ok");
+                              render();
+                            }}
+                          />,
+                          "md",
+                        )}
+                      >
+                        Mark paid
+                      </Button>
+                    ) : null}
                     {pl.status !== "paid" ? (
                       <Button
                         color="secondary"
@@ -253,7 +276,7 @@ export function DealOnboardingPanel({ dl, p }: { dl: any; p: Params }) {
                   <Pill xs tone="neutral" text="Optional" />
                 </div>
                 <p className="text-xs text-tertiary">
-                  Share the prefilled onboarding form or attach an existing submission.
+                  Share the Interior bazzar onboarding form link or attach an existing submission.
                 </p>
                 <Button
                   color="primary"
@@ -262,7 +285,7 @@ export function DealOnboardingPanel({ dl, p }: { dl: any; p: Params }) {
                   data-act="dl-copy-form"
                   onClick={() => acts.copyFormLink(dl)}
                 >
-                  Copy prefilled form link
+                  Copy onboarding form link
                 </Button>
                 <Button
                   color="secondary"

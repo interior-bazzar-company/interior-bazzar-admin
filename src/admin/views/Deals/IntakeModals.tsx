@@ -45,6 +45,10 @@ export function ResponseModal({ dealRef, onClose }: { dealRef: string; onClose: 
   const subCount = answers?._submissionCount ? Number(answers._submissionCount) : 1;
   const lastSubAt = answers?._lastSubmittedAt || null;
 
+  const isLegacyGoogle = answers?.is_google_form === "true" || answers?._source !== "interior_bazzar_form" && keys.some((k) => k.startsWith("entry."));
+  const sourceLabel = isLegacyGoogle ? "Google Form onboarding intake" : "Interior bazzar Onboarding Form";
+  const formId = answers?._formId || null;
+
   return (
     <ModalShell ico="quote" tone="brand" title={modalTitle} mono
       sub={<>{dealRef} · {subTitle}{subCount > 1 ? <> · <Pill xs tone="info" text={`Submission #${subCount}`} /></> : null}</>}
@@ -52,7 +56,7 @@ export function ResponseModal({ dealRef, onClose }: { dealRef: string; onClose: 
       actions={<Button color="secondary" data-close="1" onClick={onClose}>Close</Button>}>
       <FormSection title={isIntake ? "Customer Intake Form Data" : "Inbound Lead Qualification Answers"} descInline desc={<>
         {isIntake
-          ? <>Received via <b>Google Form onboarding intake</b>{lastSubAt ? <> on {D.fmtDate(lastSubAt)}</> : (dl.created_at ? <> on {D.fmtDate(dl.created_at)}</> : null)}.</>
+          ? <>Received via <b>{sourceLabel}</b>{lastSubAt ? <> on {D.fmtDate(lastSubAt)}</> : (dl.created_at ? <> on {D.fmtDate(dl.created_at)}</> : null)}{formId ? <> · Form ID <span className="font-mono">{formId.slice(0, 18)}…</span></> : null}.</>
           : <>{dl.enquiry_id ? <>Received through <span className="font-mono">{dl.enquiry_id}</span></> : "Received through website/ad marketing funnel"}{dl.created_at ? <> on {D.fmtDate(dl.created_at)}</> : null}.</>}
         {" "}These are the submitted answers — correcting deal facts does not alter this record.
       </>}>
@@ -123,12 +127,12 @@ export function LinkIntakeModal({ dealRef, onClose, done }: {
 
   return (
     <ModalShell
-      title={`Connect Google Form Intake — ${dealRef}`}
+      title={`Connect Onboarding Form Submission — ${dealRef}`}
       onClose={onClose}
     >
       <div className="flex flex-col gap-4 text-xs">
         <Notice tone="info">
-          Search and connect unassigned intake submissions (e.g. client used company credentials in Google Form). 
+          Search and connect unassigned onboarding form submissions (including legacy Google Form entries). 
           <strong> Note: Form data will update this deal with highest priority.</strong>
         </Notice>
 

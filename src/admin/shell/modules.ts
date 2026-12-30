@@ -35,6 +35,7 @@ export type ModuleGroup = {
 const ICON_OF: Record<string, string> = {
   overview: "home",
   deals: "deal",
+  "onboarding-forms": "inbox",
   plans: "tag",
   team: "team",
   roles: "shield",

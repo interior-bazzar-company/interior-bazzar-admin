@@ -34,6 +34,7 @@ const Roles = lazy(() => import("./Roles"));
 const Deals = lazy(() => import("./Deals"));
 const Quotations = lazy(() => import("./Quotations"));
 const Invoices = lazy(() => import("./Invoices"));
+const OnboardingForms = lazy(() => import("./OnboardingForms"));
 const BusinessEnquiries = lazy(() => import("./BusinessEnquiries"));
 const Users = lazy(() => import("./Users"));
 const Finance = lazy(() => import("./Finance"));
@@ -56,6 +57,7 @@ export const VIEWS: Record<string, ComponentType> = {
   deals: Deals,
   quotations: Quotations,
   invoices: Invoices,
+  "onboarding-forms": OnboardingForms,
   "business-enquiries": BusinessEnquiries,
   users: Users,
   finance: Finance,

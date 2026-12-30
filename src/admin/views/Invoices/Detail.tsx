@@ -23,6 +23,7 @@ import { STATUS_LABEL, STATUS_TONE, call, useInvoice } from "./api";
 import { addonsOf, planItemOf } from "./helpers";
 import { ChainStrip } from "../chainStrip";
 import { usePlanCatalogue, useQuotation } from "../Quotations/api";
+import LinkDealModal from "../Quotations/LinkDealModal";
 import { planLabel } from "../Quotations/helpers";
 import { daysFrom } from "../Deals/useDeals";
 import { EventLog, ProofsBlock } from "./Form";
@@ -107,6 +108,22 @@ export default function InvoiceDetail({ id, tab, params }: {
       act: () => call(AdminOpsService.duplicateInvoice(inv.id))
         .then((row) => { toast("Duplicated into a new draft."); go("#/invoices/" + row.id + "?mode=edit"); })
         .catch((e: unknown) => toast(errMessage(e), "bad")),
+    });
+  if (!inv.dealRef && (can("deals", "edit") || can("invoices", "edit")))
+    items.push({
+      icon: "link",
+      label: "Link to deal",
+      title: "Attach this standalone invoice (and its payments/links) to a deal",
+      act: () => modal(
+        <LinkDealModal
+          kind="invoice"
+          id={inv.id}
+          label={inv.invoiceNumber || `Invoice #${inv.id}`}
+          onClose={closeLayer}
+          onLinked={(ref) => { closeLayer(); bump(); toast(`Linked to ${ref}.`, "ok"); }}
+        />,
+        "md",
+      ),
     });
   if (inv.status !== "cancelled" && can("invoices", "cancel"))
     items.push(isDraft

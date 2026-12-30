@@ -320,6 +320,30 @@ export interface DealStageVocab { key: string; label: string; tone: string; hint
 export interface DealPriorityVocab { key: string; label: string; displayOrder: number; }
 export interface DealTagVocab { slug: string; label: string; tone: string; }
 export interface DealPersonRef { id: number; name: string; username: string; }
+export interface OnboardingFormRow {
+  id: number;
+  clientName: string;
+  businessName: string;
+  phone: string;
+  email: string;
+  city: string;
+  state: string;
+  gstNumber: string;
+  address: string;
+  dealRefProvided: string;
+  isAssigned: boolean;
+  dealRef: string | null;
+  dealContactName: string | null;
+  dealBusinessName: string | null;
+  intakeFormPath: string | null;
+  assignedAt: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  source: string;
+  fields: Record<string, string>;
+  rawPayload: string;
+}
+
 export interface DealRow {
   id: number;
   ref: string;
@@ -352,6 +376,8 @@ export interface DealRow {
    *  without telling this panel, so anything declared here would be a promise
    *  the wire does not keep. Empty on every deal keyed in by hand. */
   submission: string;
+  /** Signed public onboarding form path (`/f/<token>`) for sharing with the client. */
+  intakeFormPath?: string;
   stalled: boolean;
   lostReason: string;
   tags: DealTagVocab[];
@@ -1800,6 +1826,58 @@ export class AdminOpsService {
   static linkIntakeToDeal(dealRef: string, intakeId: number) {
     return apiService.getPostApiResponse<{ message: string; dealRef: string; submission: unknown }>(
       `${base}/deals/${encodeURIComponent(dealRef)}/link-intake/`, { intakeId });
+  }
+
+  // ── Onboarding Forms (interior_admin OnboardingFormsViews) ──
+  static onboardingForms(params: { q?: string; status?: string; pageNo?: number; pageSize?: number } = {}) {
+    const qs = new URLSearchParams();
+    if (params.q) qs.set("q", params.q);
+    if (params.status) qs.set("status", params.status);
+    if (params.pageNo) qs.set("pageNo", String(params.pageNo));
+    if (params.pageSize) qs.set("pageSize", String(params.pageSize));
+    const tail = qs.toString();
+    return apiService.getGetApiResponse<{
+      items: OnboardingFormRow[];
+      total: number;
+      pageNo: number;
+      pageSize: number;
+      counts: { all: number; linked: number; unassigned: number };
+    }>(`${base}/onboarding-forms/${tail ? `?${tail}` : ""}`);
+  }
+  static createOnboardingForm(body: { dealRef?: string; fields: Record<string, string> }) {
+    return apiService.getPostApiResponse<OnboardingFormRow>(`${base}/onboarding-forms/`, body);
+  }
+  static updateOnboardingForm(id: number, body: { fields: Record<string, string> }) {
+    return apiService.getPutApiResponse<OnboardingFormRow>(`${base}/onboarding-forms/${id}/`, body);
+  }
+  static deleteOnboardingForm(id: number, confirm: string) {
+    return apiService.getDeleteApiResponse<{ deleted: boolean; id: number }>(
+      `${base}/onboarding-forms/${id}/`, { confirm }
+    );
+  }
+  static linkOnboardingForm(id: number, dealRef: string) {
+    return apiService.getPostApiResponse<{ message: string; dealRef: string }>(
+      `${base}/onboarding-forms/${id}/link/`, { dealRef });
+  }
+  static markPaymentLinkPaid(id: number, body: {
+    amountPaise?: number;
+    paymentMode?: string;
+    paymentReference?: string;
+    paymentDate?: string;
+    notes?: string;
+    dealRef?: string;
+  }) {
+    return apiService.getPostApiResponse<{
+      paymentLink: DealPaymentLinkRow;
+      invoiceId?: number | null;
+      invoiceNumber?: string | null;
+      razorpayCancelled?: boolean;
+      amountPaidPaise?: number;
+    }>(`${base}/payment-links/${id}/mark-paid/`, body);
+  }
+  static linkDocumentToDeal(body: { kind: "quotation" | "invoice" | "payment_link"; id: number; dealRef: string }) {
+    return apiService.getPostApiResponse<{ kind: string; id: number; dealRef: string; label: string }>(
+      `${base}/deals/link-document/`, body);
   }
 
   // ── Quotations (interior_admin QuotationsViews) ──

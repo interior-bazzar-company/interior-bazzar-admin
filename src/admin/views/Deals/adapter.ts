@@ -107,7 +107,12 @@ export function isIntakeSubmitted(submission?: string | null): boolean {
   try {
     const data = JSON.parse(submission);
     if (!data || typeof data !== "object" || Array.isArray(data)) return false;
-    if (data._linkedIntakeId || data._submissionCount || data.is_google_form) return true;
+    if (
+      data._linkedIntakeId ||
+      data._submissionCount ||
+      data.is_google_form ||
+      data._source === "interior_bazzar_form"
+    ) return true;
     const keys = Object.keys(data);
     return keys.some((k) =>
       k.startsWith("entry.") ||
@@ -151,6 +156,7 @@ export function adaptDeal(row: DealRow): any {
     // rename — the one component that reads it parses it where a failure can
     // be shown instead of taking the whole deal list down with it.
     submission: row.submission || "",
+    intake_form_path: row.intakeFormPath || "",
     has_intake: hasIntake,
     has_funnel: Boolean(row.submission && !hasIntake),
     is_stalled: (row.stageKey === "won" || row.stageKey === "lost" || row.stageKey === "dead" || stageInt >= 5) ? false : !!row.stalled,

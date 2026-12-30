@@ -36,6 +36,7 @@ import { DocTimeline, Figures, PaperStage, QuotationSheet, VersionChip, VersionR
 import ReasonModal from "./ReasonModal";
 import ReviseModal from "./ReviseModal";
 import PaymentLinkModal from "./PaymentLinkModal";
+import LinkDealModal from "./LinkDealModal";
 import { canGeneratePaymentLink } from "../../auth/session";
 import { ChainStrip } from "../chainStrip";
 
@@ -124,6 +125,23 @@ export default function QuotationDetail({ id, tab, params }: {
     items.push({ icon: "print", label: "Print", title: "Opens the document and prints it", act: print });
   if (!isDraft && q.hasDocument)
     items.push({ icon: "link", label: "Share link", title: "An expiring link, logged as SHARED", act: share });
+  if (!q.dealRef && (can("deals", "edit") || can("quotations", "edit"))) {
+    items.push({
+      icon: "link",
+      label: "Link to deal",
+      title: "Attach this standalone quotation (and child invoices/payments) to a deal",
+      act: () => modal(
+        <LinkDealModal
+          kind="quotation"
+          id={q.id}
+          label={q.quotationNumber || `Quotation #${q.id}`}
+          onClose={closeLayer}
+          onLinked={(ref) => { closeLayer(); bump(); toast(`Linked to ${ref}.`, "ok"); }}
+        />,
+        "md",
+      ),
+    });
+  }
   if (canGeneratePaymentLink() && (q.status === "accepted" || q.status === "issued")) {
     items.push({
       icon: "cash",

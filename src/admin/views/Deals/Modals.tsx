@@ -54,10 +54,13 @@ export function useActs(p: Params) {
     },
     copyFormLink(dl: any) {
       const url = getPrefilledIntakeFormUrl(dl);
+      if (!url) {
+        return shell.toast("Onboarding form link is unavailable for this deal.", "bad");
+      }
       const bizName = dl?.business_name || dl?.customer_name || dl?.deal_id || "client";
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(url).then(() => {
-          shell.toast(`Prefilled intake form link copied for ${bizName}! Ready to share via WhatsApp/Email.`, "ok");
+          shell.toast(`Onboarding form link copied for ${bizName}! Ready to share via WhatsApp/Email.`, "ok");
         }).catch(() => {
           window.open(url, "_blank");
         });
